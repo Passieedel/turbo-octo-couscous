@@ -2,12 +2,13 @@
 
 Countdown-website voor onze bruiloft op **30 september 2027**.
 
-Bij het openen ligt er een envelop met lakzegel op tafel (3D, Three.js). De klep gaat open,
-het kaartje schuift eruit en komt naar je toe, en daaronder verschijnt de aftelklok.
+De envelop (3D, Three.js) vult het hele scherm en gaat na een halve seconde vanzelf open:
+het lakzegel breekt, de klep vouwt open, het kaartje schuift eruit en vult het scherm,
+en daarna verschijnt de aftelklok op het kaartje.
 
 ## Aanpassen
 - **Namen, initialen, datum en tekst:** `js/config.js`
-- **3D-scène (licht, kleuren, timing):** `js/main.js`
+- **3D-scène (licht, kleuren, timing):** `js/main.js` (`T` en `AUTO_OPEN_DELAY` bovenaan)
 - **Aftelklok en opmaak:** `style.css`
 
 ## Bekijken
@@ -21,6 +22,6 @@ python3 -m http.server 8000
 
 Online zetten kan gratis via GitHub Pages (Settings → Pages → branch kiezen → map `/`).
 
-Handig bij testen: `?t=3.5` zet de animatie stil op 3,5 seconden.
+Handig bij testen: `?t=2` zet de animatie stil op 2 seconden na het openen (`?t=-1` = dicht).
 
 Three.js (MIT-licentie) staat in `vendor/three`.

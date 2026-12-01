@@ -1,7 +1,6 @@
 :root {
   --ink: #2f3a2d;
   --gold: #a8843f;
-  --card-bottom: 60vh; /* wordt door main.js gezet */
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -57,37 +56,37 @@ html, body {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ==========================================================
-   Aftelklok (over de 3D-scène, onder het kaartje)
+   Aftelklok (op het kaartje, dat het hele scherm vult)
    ========================================================== */
 .countdown {
   position: fixed;
-  left: 50%;
-  top: calc(var(--card-bottom) + 2.5vh);
-  bottom: 3vh;
-  width: min(92vw, 760px);
-  translate: -50% 0;
+  left: 12%;
+  right: 12%;
+  top: var(--cd-top, 64%);
+  bottom: var(--cd-bottom, 8%);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(10px, 2.2vh, 26px);
+  gap: clamp(6px, 1.6vh, 18px);
   opacity: 0;
-  transform: translateY(16px);
+  transform: translateY(10px);
   pointer-events: none;
-  transition: opacity 1.2s ease, transform 1.2s ease;
-  text-shadow: 0 1px 0 rgba(255, 250, 240, .55), 0 0 18px rgba(255, 248, 235, .6);
+  transition: opacity 1.4s ease, transform 1.4s ease;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .8);
 }
 .countdown.visible { opacity: 1; transform: none; pointer-events: auto; }
 
 .countdown-title {
   font-style: italic;
-  font-size: clamp(20px, 3.4vh, 36px);
+  font-size: clamp(16px, 2.6vh, 28px);
+  opacity: .8;
 }
 
 .countdown-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  width: 100%;
+  width: min(100%, 620px);
 }
 
 .unit {
@@ -100,43 +99,43 @@ html, body {
   content: "";
   position: absolute;
   left: 0;
-  top: 12%;
-  bottom: 12%;
+  top: 10%;
+  bottom: 10%;
   width: 1px;
-  background: linear-gradient(transparent, rgba(168, 132, 63, .6), transparent);
+  background: linear-gradient(transparent, rgba(168, 132, 63, .7), transparent);
 }
 
 .num {
-  font-size: clamp(38px, 9vh, 96px);
+  font-size: clamp(30px, min(7.5vh, 9vw), 84px);
   font-weight: 500;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
 .label {
-  margin-top: .35em;
+  margin-top: .4em;
   text-transform: uppercase;
   letter-spacing: .2em;
-  font-size: clamp(11px, 1.6vh, 16px);
+  font-size: clamp(10px, 1.4vh, 14px);
   color: var(--gold);
   font-weight: 600;
 }
 
 .countdown-done {
   font-family: "Great Vibes", cursive;
-  font-size: clamp(40px, 8vh, 90px);
+  font-size: clamp(36px, 7vh, 80px);
 }
 
 .replay {
+  margin-top: clamp(4px, 1vh, 12px);
   font: inherit;
-  font-size: clamp(14px, 1.9vh, 18px);
+  font-size: clamp(13px, 1.7vh, 16px);
   color: var(--ink);
-  opacity: .6;
+  opacity: .5;
   background: none;
   border: none;
   cursor: pointer;
   letter-spacing: .05em;
-  text-shadow: inherit;
 }
 .replay:hover,
 .replay:focus-visible { opacity: 1; }
@@ -150,9 +149,6 @@ html, body {
   white-space: nowrap;
 }
 
-/* staande schermen: klok in 2×2 */
-@media (max-aspect-ratio: 3/4) {
-  .countdown-grid { grid-template-columns: repeat(2, 1fr); row-gap: 2.5vh; }
-  .unit:nth-child(3)::before { display: none; }
-  .num { font-size: clamp(40px, 7vh, 80px); }
-}
+/* geen WebGL: alleen de klok tonen */
+.no-webgl .loader { display: none; }
+.no-webgl .countdown { opacity: 1; top: 30%; bottom: 30%; }
