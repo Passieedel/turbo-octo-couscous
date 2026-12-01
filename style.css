@@ -1,0 +1,303 @@
+/* ==========================================================
+   Kleuren & maten — pas hier eenvoudig het thema aan
+   ========================================================== */
+:root {
+  --bg-1: #f7f1e8;
+  --bg-2: #ece2d3;
+  --envelope: #a9b8a0;        /* salie groen */
+  --envelope-dark: #8fa086;
+  --envelope-inside: #e9dfcf;
+  --card: #fffdf8;
+  --ink: #3f4a3c;
+  --gold: #b8955a;
+  --seal: #8c2f39;
+
+  /* breedte van de envelop; alles schaalt mee */
+  --w: min(88vw, 440px, 64svh);
+  --env-h: calc(var(--w) * 0.64);
+  --card-w: calc(var(--w) * 0.9);
+  --card-h: calc(var(--w) * 0.58);
+  --rise: calc(var(--w) * -0.64);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; }
+
+body {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  overflow-x: hidden;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  color: var(--ink);
+  background:
+    radial-gradient(ellipse at 50% 30%, #fffaf2 0%, transparent 60%),
+    linear-gradient(180deg, var(--bg-1), var(--bg-2));
+}
+
+/* ==========================================================
+   Podium: ruimte boven de envelop voor het kaartje
+   ========================================================== */
+.stage {
+  position: relative;
+  width: var(--w);
+  height: calc(var(--env-h) + var(--w) * 0.66);
+}
+
+/* ==========================================================
+   Envelop
+   ========================================================== */
+.envelope {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: var(--env-h);
+  transition: transform 1s cubic-bezier(.6, 0, .4, 1), opacity .9s ease;
+}
+
+.env-back,
+.env-pocket,
+.env-flap {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+}
+
+.env-back {
+  background: var(--envelope-inside);
+  box-shadow: 0 18px 40px rgba(60, 50, 35, .22);
+  z-index: 1;
+}
+
+.env-pocket {
+  z-index: 3;
+  background:
+    linear-gradient(to top right, var(--envelope) 50%, transparent 50.5%) left bottom / 50.2% 100% no-repeat,
+    linear-gradient(to top left, var(--envelope) 50%, transparent 50.5%) right bottom / 50.2% 100% no-repeat,
+    var(--envelope-dark);
+  clip-path: polygon(0 0, 50% 54%, 100% 0, 100% 100%, 0 100%);
+}
+
+.env-flap {
+  z-index: 4;
+  background: linear-gradient(180deg, var(--envelope-dark), var(--envelope));
+  clip-path: polygon(0 0, 100% 0, 50% 58%);
+  transform-origin: top center;
+  transform: perspective(1200px) rotateX(0deg);
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .15));
+  transition: transform .9s cubic-bezier(.5, 0, .3, 1), z-index 0s .45s;
+}
+
+.env-seal {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  top: calc(var(--env-h) * 0.5);
+  width: calc(var(--w) * 0.15);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 35% 30%, #b04452, var(--seal) 60%, #6a1f28);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, .3), inset 0 0 0 calc(var(--w) * 0.01) rgba(0, 0, 0, .12);
+  color: #f3d9c4;
+  font-family: "Great Vibes", cursive;
+  font-size: calc(var(--w) * 0.05);
+  transition: transform .5s ease, opacity .5s ease;
+}
+
+/* ==========================================================
+   Kaartje
+   ========================================================== */
+.card {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: calc(var(--env-h) - var(--card-h) - var(--w) * 0.03);
+  width: var(--card-w);
+  height: var(--card-h);
+  translate: -50% 0;
+  background: var(--card);
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(60, 50, 35, .18);
+  transition: transform 1.3s cubic-bezier(.45, 0, .2, 1), z-index 0s 1.3s, box-shadow 1s ease;
+  text-align: center;
+}
+
+.card-inner {
+  position: absolute;
+  inset: calc(var(--w) * 0.025);
+  border: 1px solid var(--gold);
+  outline: 1px solid rgba(184, 149, 90, .35);
+  outline-offset: calc(var(--w) * -0.012);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--w) * 0.012);
+}
+
+.card-kicker {
+  text-transform: uppercase;
+  letter-spacing: .35em;
+  font-size: calc(var(--w) * 0.032);
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.card-names {
+  font-family: "Great Vibes", cursive;
+  font-weight: 400;
+  font-size: calc(var(--w) * 0.11);
+  line-height: 1.1;
+}
+
+.card-names .amp { color: var(--gold); }
+
+.card-divider {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  color: var(--gold);
+  font-size: calc(var(--w) * 0.03);
+}
+
+.card-divider span {
+  width: calc(var(--w) * 0.14);
+  height: 1px;
+  background: var(--gold);
+}
+
+.card-date {
+  font-size: calc(var(--w) * 0.06);
+  letter-spacing: .12em;
+  font-weight: 500;
+}
+
+.card-note {
+  font-style: italic;
+  font-size: calc(var(--w) * 0.035);
+  opacity: .8;
+}
+
+/* ==========================================================
+   Aftelklok (verschijnt waar de envelop stond)
+   ========================================================== */
+.countdown {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: var(--env-h);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--w) * 0.035);
+  opacity: 0;
+  transform: translateY(20px);
+  pointer-events: none;
+  transition: opacity 1s ease .3s, transform 1s ease .3s;
+}
+
+.countdown-title {
+  font-style: italic;
+  font-size: calc(var(--w) * 0.05);
+}
+
+.countdown-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: calc(var(--w) * 0.03);
+  width: 100%;
+}
+
+.unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: calc(var(--w) * 0.03) 0;
+  background: rgba(255, 253, 248, .7);
+  border: 1px solid rgba(184, 149, 90, .45);
+  border-radius: 6px;
+}
+
+.num {
+  font-size: calc(var(--w) * 0.09);
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  margin-top: .3em;
+  text-transform: uppercase;
+  letter-spacing: .15em;
+  font-size: calc(var(--w) * 0.026);
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.countdown-done {
+  font-family: "Great Vibes", cursive;
+  font-size: calc(var(--w) * 0.1);
+}
+
+.replay {
+  font: inherit;
+  font-size: calc(var(--w) * 0.032);
+  color: var(--ink);
+  opacity: .55;
+  background: none;
+  border: none;
+  cursor: pointer;
+  letter-spacing: .05em;
+}
+
+.replay:hover,
+.replay:focus-visible { opacity: 1; }
+
+/* ==========================================================
+   Animatiestappen (klassen worden door script.js gezet)
+   ========================================================== */
+.stage.seal-off .env-seal {
+  transform: scale(1.3);
+  opacity: 0;
+}
+
+.stage.open .env-flap {
+  transform: perspective(1200px) rotateX(180deg);
+  z-index: 0;
+}
+
+.stage.rise .card {
+  transform: translateY(var(--rise));
+  z-index: 6;
+}
+
+.stage.done .envelope {
+  transform: translateY(35%);
+  opacity: 0;
+}
+
+.stage.done .card {
+  transform: translateY(var(--rise)) scale(1.04);
+  box-shadow: 0 22px 50px rgba(60, 50, 35, .25);
+}
+
+.stage.done .countdown {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+/* Minder beweging voor wie dat heeft ingesteld */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+}
