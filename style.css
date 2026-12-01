@@ -2,22 +2,21 @@
    Kleuren & maten — pas hier eenvoudig het thema aan
    ========================================================== */
 :root {
-  --bg-1: #f7f1e8;
-  --bg-2: #ece2d3;
-  --envelope: #a9b8a0;        /* salie groen */
-  --envelope-dark: #8fa086;
-  --envelope-inside: #e9dfcf;
-  --card: #fffdf8;
-  --ink: #3f4a3c;
-  --gold: #b8955a;
-  --seal: #8c2f39;
+  --table: #ece3d4;
+  --ink: #3b4637;
+  --gold: #b08d4f;
+  --paper: #fbf7ee;
 
   /* breedte van de envelop; alles schaalt mee */
-  --w: min(88vw, 440px, 64svh);
-  --env-h: calc(var(--w) * 0.64);
+  --w: min(92vw, 72svh, 900px);
+  --env-h: calc(var(--w) * 0.641);
   --card-w: calc(var(--w) * 0.9);
   --card-h: calc(var(--w) * 0.58);
   --rise: calc(var(--w) * -0.64);
+  --lift: 0px; /* extra ruimte op staande schermen */
+
+  /* papierruis (gebruikt voor kaart, tegels en tafel) */
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .22 0 0 0 .14 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -28,12 +27,41 @@ body {
   min-height: 100svh;
   display: grid;
   place-items: center;
-  overflow-x: hidden;
+  overflow: hidden;
   font-family: "Cormorant Garamond", Georgia, serif;
   color: var(--ink);
-  background:
-    radial-gradient(ellipse at 50% 30%, #fffaf2 0%, transparent 60%),
-    linear-gradient(180deg, var(--bg-1), var(--bg-2));
+  background-color: var(--table);
+  /* linnen tafelkleed: ruis + fijne weefdraden + licht en vignet */
+  background-image:
+    radial-gradient(ellipse 70% 60% at 50% 35%, rgba(255, 250, 240, .75), transparent 70%),
+    radial-gradient(ellipse 120% 100% at 50% 50%, transparent 55%, rgba(80, 62, 40, .28)),
+    var(--noise),
+    repeating-linear-gradient(0deg, rgba(120, 100, 70, .035) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(120, 100, 70, .03) 0 1px, transparent 1px 4px);
+}
+
+.defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* zachte schaduw van een takje, alsof er zonlicht door een plant valt */
+.leaf-shadow {
+  position: fixed;
+  left: -6vmin;
+  top: -8vmin;
+  width: 55vmin;
+  opacity: .06;
+  filter: blur(14px);
+  pointer-events: none;
+  transform: rotate(-8deg);
+  animation: sway 9s ease-in-out infinite alternate;
+}
+.leaf-shadow--2 {
+  left: auto; top: auto;
+  right: -8vmin; bottom: -10vmin;
+  transform: rotate(170deg);
+  animation-delay: -4s;
+}
+@keyframes sway {
+  to { translate: 6px 4px; rotate: 1.5deg; }
 }
 
 /* ==========================================================
@@ -42,7 +70,11 @@ body {
 .stage {
   position: relative;
   width: var(--w);
-  height: calc(var(--env-h) + var(--w) * 0.66);
+  height: calc(var(--env-h) + var(--w) * 0.66 + 2 * var(--lift));
+}
+.stage.arrive { animation: arrive 1s cubic-bezier(.2, .7, .3, 1) both; }
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(30px) rotate(-3deg) scale(.96); }
 }
 
 /* ==========================================================
@@ -51,63 +83,72 @@ body {
 .envelope {
   position: absolute;
   left: 0;
-  bottom: 0;
+  bottom: var(--lift);
   width: 100%;
   height: var(--env-h);
-  transition: transform 1s cubic-bezier(.6, 0, .4, 1), opacity .9s ease;
+  transition: transform 1.1s cubic-bezier(.6, 0, .4, 1), opacity .9s ease;
 }
 
 .env-back,
 .env-pocket,
-.env-flap {
+.env-flap,
+.face {
   position: absolute;
   inset: 0;
-  border-radius: 6px;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.env-shadow {
+  position: absolute;
+  left: 3%; right: 3%;
+  bottom: -5%;
+  height: 30%;
+  background: radial-gradient(ellipse at center, rgba(55, 42, 25, .45), transparent 70%);
+  filter: blur(10px);
 }
 
 .env-back {
-  background: var(--envelope-inside);
-  box-shadow: 0 18px 40px rgba(60, 50, 35, .22);
   z-index: 1;
+  filter: drop-shadow(0 2px 3px rgba(40, 30, 20, .25)) drop-shadow(0 14px 22px rgba(40, 30, 20, .18));
 }
 
-.env-pocket {
-  z-index: 3;
-  background:
-    linear-gradient(to top right, var(--envelope) 50%, transparent 50.5%) left bottom / 50.2% 100% no-repeat,
-    linear-gradient(to top left, var(--envelope) 50%, transparent 50.5%) right bottom / 50.2% 100% no-repeat,
-    var(--envelope-dark);
-  clip-path: polygon(0 0, 50% 54%, 100% 0, 100% 100%, 0 100%);
-}
+.env-pocket { z-index: 3; }
 
 .env-flap {
   z-index: 4;
-  background: linear-gradient(180deg, var(--envelope-dark), var(--envelope));
-  clip-path: polygon(0 0, 100% 0, 50% 58%);
   transform-origin: top center;
-  transform: perspective(1200px) rotateX(0deg);
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .15));
-  transition: transform .9s cubic-bezier(.5, 0, .3, 1), z-index 0s .45s;
+  transform-style: preserve-3d;
+  transform: perspective(1400px) rotateX(0deg);
+  transition: transform 1s cubic-bezier(.45, 0, .25, 1), z-index 0s .5s;
 }
+.face { backface-visibility: hidden; }
+.face--back { transform: rotateY(180deg); }
 
+/* lakzegel */
 .env-seal {
   position: absolute;
   z-index: 5;
   left: 50%;
-  top: calc(var(--env-h) * 0.5);
-  width: calc(var(--w) * 0.15);
+  top: calc(var(--env-h) * 0.585);
+  width: calc(var(--w) * 0.19);
   aspect-ratio: 1;
   translate: -50% -50%;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: radial-gradient(circle at 35% 30%, #b04452, var(--seal) 60%, #6a1f28);
-  box-shadow: 0 3px 6px rgba(0, 0, 0, .3), inset 0 0 0 calc(var(--w) * 0.01) rgba(0, 0, 0, .12);
-  color: #f3d9c4;
-  font-family: "Great Vibes", cursive;
-  font-size: calc(var(--w) * 0.05);
-  transition: transform .5s ease, opacity .5s ease;
+  filter: drop-shadow(0 2px 2px rgba(40, 10, 15, .45));
 }
+.seal-half {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transition: transform .8s cubic-bezier(.5, 0, .7, .4), opacity .6s ease .25s;
+}
+.seal-initials { font-family: "Great Vibes", cursive; font-size: 27px; }
+.seal-half--l { clip-path: polygon(-10% -10%, 56% -10%, 48% 30%, 58% 52%, 49% 74%, 54% 110%, -10% 110%); }
+.stage.seal-off .seal-half--l { clip-path: polygon(-10% -10%, 54% -10%, 46% 30%, 56% 52%, 47% 74%, 52% 110%, -10% 110%); }
+.seal-half--r { clip-path: polygon(54% -10%, 110% -10%, 110% 110%, 52% 110%, 47% 74%, 56% 52%, 46% 30%); }
 
 /* ==========================================================
    Kaartje
@@ -116,64 +157,108 @@ body {
   position: absolute;
   z-index: 2;
   left: 50%;
-  bottom: calc(var(--env-h) - var(--card-h) - var(--w) * 0.03);
+  bottom: calc(var(--lift) + var(--env-h) - var(--card-h) - var(--w) * 0.03);
   width: var(--card-w);
   height: var(--card-h);
   translate: -50% 0;
-  background: var(--card);
-  border-radius: 4px;
-  box-shadow: 0 6px 18px rgba(60, 50, 35, .18);
-  transition: transform 1.3s cubic-bezier(.45, 0, .2, 1), z-index 0s 1.3s, box-shadow 1s ease;
+  transition: transform 1.5s cubic-bezier(.35, 0, .2, 1), z-index 0s 1.5s;
   text-align: center;
+}
+
+.card-tilt {
+  --rx: 0deg;
+  --ry: 0deg;
+  --gx: 50%;
+  --gy: 0%;
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background-color: var(--paper);
+  background-image:
+    radial-gradient(ellipse at 30% 0%, rgba(255, 255, 255, .8), transparent 60%),
+    var(--noise);
+  /* dikte van het karton + schaduw */
+  box-shadow:
+    0 1px 0 #ebe3d2,
+    0 2px 0 #ddd2bd,
+    0 3px 1px #cfc3ab,
+    0 6px 10px rgba(50, 40, 25, .18),
+    0 18px 30px rgba(50, 40, 25, .12);
+  transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform .6s ease, box-shadow 1s ease;
+  overflow: hidden;
 }
 
 .card-inner {
   position: absolute;
-  inset: calc(var(--w) * 0.025);
-  border: 1px solid var(--gold);
-  outline: 1px solid rgba(184, 149, 90, .35);
-  outline-offset: calc(var(--w) * -0.012);
+  inset: calc(var(--w) * 0.028);
+  border: 1.5px solid #c4a465;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: calc(var(--w) * 0.012);
+  gap: calc(var(--w) * 0.01);
+}
+.card-inner::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--w) * 0.009);
+  border: 0.75px solid rgba(196, 164, 101, .6);
+  pointer-events: none;
+}
+
+/* goudfolie */
+.foil {
+  background: linear-gradient(115deg, #8f6d32 0%, #d8bb79 22%, #a5813f 40%, #f3e2a9 52%, #a5813f 64%, #cfae69 82%, #8f6d32 100%);
+  background-size: 250% 100%;
+  background-position: var(--gx) 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 .5px 0 rgba(255, 255, 255, .7));
 }
 
 .card-kicker {
   text-transform: uppercase;
-  letter-spacing: .35em;
+  letter-spacing: .38em;
+  padding-left: .38em;
   font-size: calc(var(--w) * 0.032);
-  color: var(--gold);
   font-weight: 600;
+}
+
+/* letterpress: licht 'ingedrukt' in het papier */
+.card-names,
+.card-date,
+.card-note {
+  color: var(--ink);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .9), 0 -0.5px 0 rgba(0, 0, 0, .12);
 }
 
 .card-names {
   font-family: "Great Vibes", cursive;
   font-weight: 400;
-  font-size: calc(var(--w) * 0.11);
-  line-height: 1.1;
+  font-size: calc(var(--w) * 0.105);
+  line-height: 1.15;
 }
-
-.card-names .amp { color: var(--gold); }
+.card-names .amp { padding: 0 .08em; text-shadow: none; }
 
 .card-divider {
   display: flex;
   align-items: center;
   gap: .6em;
-  color: var(--gold);
   font-size: calc(var(--w) * 0.03);
 }
-
+.card-divider i { font-style: normal; }
 .card-divider span {
   width: calc(var(--w) * 0.14);
   height: 1px;
-  background: var(--gold);
+  background: linear-gradient(90deg, transparent, #c4a465);
 }
+.card-divider span:last-child { background: linear-gradient(270deg, transparent, #c4a465); }
 
 .card-date {
-  font-size: calc(var(--w) * 0.06);
-  letter-spacing: .12em;
+  font-size: calc(var(--w) * 0.058);
+  letter-spacing: .14em;
   font-weight: 500;
 }
 
@@ -181,6 +266,16 @@ body {
   font-style: italic;
   font-size: calc(var(--w) * 0.035);
   opacity: .8;
+}
+
+.card-glare {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at var(--gx) var(--gy), rgba(255, 255, 255, .55), transparent 55%);
+  mix-blend-mode: soft-light;
+  opacity: 0;
+  transition: opacity .6s ease;
+  pointer-events: none;
 }
 
 /* ==========================================================
@@ -191,7 +286,7 @@ body {
   left: 0;
   bottom: 0;
   width: 100%;
-  height: var(--env-h);
+  height: calc(var(--env-h) + 2 * var(--lift));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -200,12 +295,13 @@ body {
   opacity: 0;
   transform: translateY(20px);
   pointer-events: none;
-  transition: opacity 1s ease .3s, transform 1s ease .3s;
+  transition: opacity 1s ease .4s, transform 1s ease .4s;
 }
 
 .countdown-title {
   font-style: italic;
   font-size: calc(var(--w) * 0.05);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .6);
 }
 
 .countdown-grid {
@@ -220,9 +316,13 @@ body {
   flex-direction: column;
   align-items: center;
   padding: calc(var(--w) * 0.03) 0;
-  background: rgba(255, 253, 248, .7);
-  border: 1px solid rgba(184, 149, 90, .45);
-  border-radius: 6px;
+  background-color: var(--paper);
+  background-image: var(--noise);
+  border-radius: 3px;
+  box-shadow:
+    0 1px 0 #e3d9c6,
+    0 2px 0 #d6cab3,
+    0 5px 10px rgba(50, 40, 25, .15);
 }
 
 .num {
@@ -230,6 +330,7 @@ body {
   font-weight: 500;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .9);
 }
 
 .label {
@@ -248,7 +349,7 @@ body {
 
 .replay {
   font: inherit;
-  font-size: calc(var(--w) * 0.032);
+  font-size: calc(var(--w) * 0.034);
   color: var(--ink);
   opacity: .55;
   background: none;
@@ -256,47 +357,57 @@ body {
   cursor: pointer;
   letter-spacing: .05em;
 }
-
 .replay:hover,
 .replay:focus-visible { opacity: 1; }
 
 /* ==========================================================
    Animatiestappen (klassen worden door script.js gezet)
    ========================================================== */
-.stage.seal-off .env-seal {
-  transform: scale(1.3);
-  opacity: 0;
-}
+.stage.seal-off .seal-half--l { transform: translate(-22%, 55%) rotate(-28deg); opacity: 0; }
+.stage.seal-off .seal-half--r { transform: translate(22%, 60%) rotate(24deg); opacity: 0; }
 
 .stage.open .env-flap {
-  transform: perspective(1200px) rotateX(180deg);
+  transform: perspective(1400px) rotateX(180deg);
   z-index: 0;
 }
 
-.stage.rise .card {
-  transform: translateY(var(--rise));
-  z-index: 6;
-}
+.stage.rise .card { transform: translateY(var(--rise)) rotate(-1.2deg); z-index: 6; }
 
-.stage.done .envelope {
-  transform: translateY(35%);
-  opacity: 0;
+.stage.done .envelope { transform: translateY(32%) rotate(2deg); opacity: 0; }
+.stage.done .card { transform: translateY(calc(var(--rise) - var(--lift))) scale(1.04); }
+.stage.done .card-tilt {
+  box-shadow:
+    0 1px 0 #ebe3d2,
+    0 2px 0 #ddd2bd,
+    0 3px 1px #cfc3ab,
+    0 14px 24px rgba(50, 40, 25, .2),
+    0 34px 60px rgba(50, 40, 25, .18);
 }
+.stage.done .countdown { opacity: 1; transform: none; pointer-events: auto; }
 
-.stage.done .card {
-  transform: translateY(var(--rise)) scale(1.04);
-  box-shadow: 0 22px 50px rgba(60, 50, 35, .25);
-}
+/* meebewegen met de muis */
+.stage.interactive .card-tilt { transition: transform .15s ease-out, box-shadow 1s ease; }
+.stage.interactive .card-glare { opacity: 1; }
 
-.stage.done .countdown {
-  opacity: 1;
-  transform: none;
-  pointer-events: auto;
+/* Staande schermen (telefoon): kaartje hoger, grotere klok in 2×2 */
+@media (max-aspect-ratio: 3/4) {
+  :root {
+    --w: min(92vw, 45svh);
+    --lift: calc(var(--w) * 0.4);
+  }
+  .countdown { gap: calc(var(--w) * 0.05); }
+  .countdown-title { font-size: calc(var(--w) * 0.075); }
+  .countdown-grid { grid-template-columns: repeat(2, 1fr); gap: calc(var(--w) * 0.045); width: 88%; }
+  .unit { padding: calc(var(--w) * 0.045) 0; }
+  .num { font-size: calc(var(--w) * 0.15); }
+  .label { font-size: calc(var(--w) * 0.04); }
+  .replay { font-size: calc(var(--w) * 0.048); }
 }
 
 /* Minder beweging voor wie dat heeft ingesteld */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
+    animation: none !important;
     transition-duration: 0s !important;
     transition-delay: 0s !important;
   }

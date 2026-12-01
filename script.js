@@ -1,9 +1,17 @@
 // ==========================================================
-// Instellingen — pas hier de datum/tijd van de bruiloft aan
+// Instellingen — pas hier namen en datum/tijd aan
 // ==========================================================
-const WEDDING_DATE = new Date("2027-09-30T00:00:00"); // lokale tijd
+const CONFIG = {
+  name1: "Naam",
+  name2: "Naam",
+  initials: "N&N",                         // op het lakzegel
+  weddingDate: "2027-09-30T00:00:00",      // lokale tijd
+};
+
+const WEDDING_DATE = new Date(CONFIG.weddingDate);
 
 const stage = document.getElementById("stage");
+const tilt = document.getElementById("card-tilt");
 const replayBtn = document.getElementById("replay");
 const doneMsg = document.getElementById("countdown-done");
 const grid = document.getElementById("countdown");
@@ -14,21 +22,28 @@ const nums = {
   seconds: grid.querySelector('[data-unit="seconds"]'),
 };
 
+// ---------- Namen invullen ----------
+document.querySelector(".name-1").textContent = CONFIG.name1;
+document.querySelector(".name-2").textContent = CONFIG.name2;
+document.querySelectorAll(".seal-initials").forEach((t) => (t.textContent = CONFIG.initials));
+document.title = `${CONFIG.name1} & ${CONFIG.name2} · Save the Date`;
+
 // ---------- Envelop-animatie ----------
 const STEPS = [
-  ["seal-off", 700],  // zegel verdwijnt
-  ["open", 1100],     // klep vouwt open
-  ["rise", 2000],     // kaartje schuift omhoog
-  ["done", 3500],     // envelop verdwijnt, aftelklok verschijnt
+  ["seal-off", 1300],     // lakzegel breekt
+  ["open", 1800],         // klep vouwt open
+  ["rise", 2700],         // kaartje schuift eruit
+  ["done", 4400],         // envelop verdwijnt, aftelklok verschijnt
+  ["interactive", 5600],  // kaartje beweegt mee met de muis
 ];
 let timers = [];
 
 function playIntro() {
   timers.forEach(clearTimeout);
   timers = [];
+  stage.classList.add("arrive");
 
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduceMotion) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     STEPS.forEach(([cls]) => stage.classList.add(cls));
     return;
   }
@@ -38,17 +53,43 @@ function playIntro() {
 }
 
 function resetIntro() {
-  // Zonder overgangen terug naar de gesloten envelop
-  stage.querySelectorAll("*").forEach((el) => (el.style.transition = "none"));
-  STEPS.forEach(([cls]) => stage.classList.remove(cls));
+  const all = stage.querySelectorAll("*");
+  all.forEach((el) => (el.style.transition = "none"));
+  stage.classList.remove("arrive", ...STEPS.map(([cls]) => cls));
+  resetTilt();
   void stage.offsetHeight; // reflow forceren
-  stage.querySelectorAll("*").forEach((el) => (el.style.transition = ""));
+  all.forEach((el) => (el.style.transition = ""));
 }
 
 replayBtn.addEventListener("click", () => {
   resetIntro();
   playIntro();
 });
+
+// ---------- Kaartje kantelen met de muis ----------
+function resetTilt() {
+  tilt.style.setProperty("--rx", "0deg");
+  tilt.style.setProperty("--ry", "0deg");
+  tilt.style.setProperty("--gx", "50%");
+  tilt.style.setProperty("--gy", "0%");
+}
+
+let frame = null;
+window.addEventListener("pointermove", (e) => {
+  if (!stage.classList.contains("interactive") || e.pointerType === "touch") return;
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = null;
+    const r = tilt.getBoundingClientRect();
+    const x = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (r.width / 2) / 1.5));
+    const y = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (r.height / 2) / 1.5));
+    tilt.style.setProperty("--rx", `${(-y * 9).toFixed(2)}deg`);
+    tilt.style.setProperty("--ry", `${(x * 11).toFixed(2)}deg`);
+    tilt.style.setProperty("--gx", `${50 + x * 50}%`);
+    tilt.style.setProperty("--gy", `${50 + y * 50}%`);
+  });
+});
+document.addEventListener("pointerleave", resetTilt);
 
 // ---------- Aftelklok ----------
 let interval;

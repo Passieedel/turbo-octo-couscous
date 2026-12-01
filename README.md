@@ -5,8 +5,9 @@ Countdown-website voor onze bruiloft op **30 september 2027**.
 Bij het openen vouwt een envelop open, komt het save-the-date-kaartje eruit en verschijnt een aftelklok.
 
 ## Aanpassen
-- **Namen / tekst kaartje:** `index.html` (zoek naar `Naam & Naam`, en de initialen `N&N` op het lakzegel)
-- **Datum en tijd:** `WEDDING_DATE` bovenaan `script.js`
+- **Namen en initialen (lakzegel):** `CONFIG` bovenaan `script.js`
+- **Overige tekst kaartje:** `index.html`
+- **Datum en tijd:** `weddingDate` in `CONFIG` bovenaan `script.js`
 - **Kleuren:** de variabelen bovenaan `style.css`
 
 ## Bekijken
