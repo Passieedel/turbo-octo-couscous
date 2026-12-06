@@ -39,7 +39,7 @@ def scp(pts):
 
 # ---------- kaartje voor- en achterkant (randen met afgeronde hoeken eraf) ----------
 front = load("front", 0.2).crop(tuple(sc(v) for v in (20, 13, 848, 568)))
-back = load("back", 0.15).crop(tuple(sc(v) for v in (13, 17, 847, 573)))
+back = load("back", 0.15).crop(tuple(sc(v) for v in (14, 18, 845, 570)))
 size = (2048, 1374) if UP else (1240, 832)
 front.resize(size, Image.LANCZOS).save(OUT / "card-front.jpg", quality=90)
 back.resize(size, Image.LANCZOS).save(OUT / "card-back.jpg", quality=90)

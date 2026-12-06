@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { CONFIG } from "./config.js?v=2";
+import { CONFIG } from "./config.js?v=3";
 
 // ==========================================================
 // Tijdlijn (seconden na het openen)
@@ -16,7 +16,7 @@ const T = {
 const CARD_FLIP_TIME = 1.2;
 const AUTO_OPEN_DELAY = 1400; // ms: eerst even de voorkant met postzegel laten zien
 const FOV = 28;
-const V = "?v=2"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
+const V = "?v=3"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
 
 const params = new URLSearchParams(location.search);
 const FIXED_T = params.has("t") ? parseFloat(params.get("t")) : null; // testen: ?t=2.0
@@ -216,7 +216,7 @@ const GREEN_DARK = "#4f5a43";
 const CARD_W = 0.94;
 const CARD_H = CARD_W / 1.49;
 const CARD_T = 0.0024;
-const CARD_R = CARD_W * 0.024;
+const CARD_R = CARD_W * 0.034; // zo rond als de geprinte hoeken
 const BOX_T = 0.002;      // dikte achterwand (voering + voorkant)
 const Z = { card: 0.0028, pocket: 0.0048, flap: 0.0062, flapOpen: 0.0012 };
 
@@ -440,7 +440,8 @@ async function buildScene() {
   const faceG = new THREE.ShapeGeometry(shape, 8);
   remapUV(faceG, (x, y) => [x / CARD_W + 0.5, y / CARD_H + 0.5]);
   const paper = new THREE.MeshStandardMaterial({ color: "#f3efe6", roughness: 0.9 });
-  const edgeG = new THREE.ExtrudeGeometry(shape, { depth: CARD_T, bevelEnabled: false, curveSegments: 8 });
+  // rand iets kleiner dan de print, zodat er geen wit randje naast de afbeelding zichtbaar is
+  const edgeG = new THREE.ExtrudeGeometry(roundedRect(CARD_W - 0.008, CARD_H - 0.008, CARD_R - 0.004), { depth: CARD_T, bevelEnabled: false, curveSegments: 8 });
   edgeG.translate(0, 0, -CARD_T / 2);
   card = new THREE.Group();
   // alleen de zijkant van de extrusie tekenen; voor- en achterkant zijn losse vlakken
@@ -514,6 +515,7 @@ const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
 const cdWrap = document.getElementById("countdown-wrap");
 const SLIDE = () => CARD_H + 0.04;
 const PRESENT_Z = 0.16;
+const tmpV = new THREE.Vector3();
 
 function update(now) {
   const t = FIXED_T != null ? FIXED_T : openedAt == null ? -1 : (now - openedAt) / 1000;
@@ -553,6 +555,12 @@ function update(now) {
   const rotY = lerp(flipFrom, target, fe);
   card.rotation.set(Math.sin(fe * Math.PI) * 0.06 * (target ? 1 : -1), rotY, 0);
   card.position.z += Math.sin(fe * Math.PI) * 0.12;
+  // zolang de envelop nog draait, draait het kaartje binnenin gewoon mee
+  if (f < 1) {
+    envRoot.updateMatrixWorld();
+    card.position.copy(envRoot.localToWorld(tmpV.set(0, restY, Z.card)));
+    card.quaternion.copy(envRoot.quaternion);
+  }
 
   // camera
   const camEnv = fit(0, 0, 1, BH, BOX_T + lift * 0.4, L.env);
