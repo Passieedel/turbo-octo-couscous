@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Save the Date · 30 september 2027</title>
   <meta name="description" content="Save the date! Wij gaan trouwen op 30 september 2027." />
-  <meta name="theme-color" content="#d3ccc0" />
+  <meta name="theme-color" content="#d6cfc3" />
+  <link rel="preload" href="assets/card-front.jpg" as="image" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Great+Vibes&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
     {
@@ -20,7 +21,7 @@
   </script>
 </head>
 <body>
-  <canvas id="scene" aria-label="Een envelop met lakzegel gaat open en het save-the-date-kaartje komt eruit"></canvas>
+  <canvas id="scene" aria-label="De groene envelop met postzegel draait om, de klep met de S&amp;P-sticker gaat open en het save-the-date-kaartje komt eruit"></canvas>
   <div class="grain" aria-hidden="true"></div>
 
   <div class="loader" id="loader" aria-hidden="true"><span></span></div>
@@ -35,7 +36,10 @@
       <div class="unit"><span class="num" data-unit="seconds">00</span><span class="label">sec</span></div>
     </div>
     <p class="countdown-done" id="countdown-done" hidden>Vandaag is het zover!</p>
-    <button class="replay" id="replay" type="button">↻ opnieuw openen</button>
+    <div class="actions">
+      <button class="action" id="flip" type="button">↺ draai het kaartje om</button>
+      <button class="action" id="replay" type="button">✉ opnieuw openen</button>
+    </div>
   </section>
 
   <script type="module" src="js/main.js"></script>
