@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { CONFIG } from "./config.js?v=4";
+import { CONFIG } from "./config.js?v=5";
 
 // ==========================================================
 // Tijdlijn (seconden na het openen)
@@ -10,13 +10,13 @@ const T = {
   flip: [0, 2.1],         // envelop draait om (postzegel → achterkant met sticker)
   flap: [1.95, 3.45],     // klep met sticker klapt open, voering wordt zichtbaar
   slide: [3.0, 4.85],     // kaartje schuift uit de envelop
-  present: [4.3, 6.25],   // kaartje komt naar voren, envelop schuift weg
-  countdown: 5.75,         // aftelklok verschijnt
+  present: [4.45, 6.35],   // kaartje komt naar voren, envelop schuift weg
+  countdown: 5.85,         // aftelklok verschijnt
 };
 const CARD_FLIP_TIME = 1.2;
 const AUTO_OPEN_DELAY = 1400; // ms: eerst even de voorkant met postzegel laten zien
 const FOV = 28;
-const V = "?v=4"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
+const V = "?v=5"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
 
 const params = new URLSearchParams(location.search);
 const FIXED_T = params.has("t") ? parseFloat(params.get("t")) : null; // testen: ?t=2.0
@@ -513,7 +513,7 @@ let countdownShown = false;
 let flipped = false, flipStart = -10, flipFrom = 0;
 const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
 const cdWrap = document.getElementById("countdown-wrap");
-const SLIDE = () => CARD_H + 0.04;
+const SLIDE = () => CARD_H + 0.075;
 const PRESENT_Z = 0.16;
 const tmpV = new THREE.Vector3();
 
@@ -547,9 +547,13 @@ function update(now) {
 
   const restY = -BH / 2 + CARD_H / 2 + 0.014;
   const slideY = restY + s * SLIDE();
-  const slideZ = Z.card + Math.sin(s * Math.PI) * 0.004 + s * 0.006;
+  // het kaartje blijft onder de zak (die tot aan de bovenrand komt) tot de onderkant eruit is;
+  // pas daarna mag het omhoog naar de camera
+  const cardBottom = slideY - CARD_H / 2;
+  const clear = smooth(clamp01((cardBottom - BH / 2 + 0.005) / 0.05));
+  const slideZ = Z.card + clear * 0.008;
   const cardBaseY = lerp(slideY, 0.0, p);
-  card.position.set(0, cardBaseY + envRoot.position.y * (1 - s), lerp(slideZ + BOX_T / 2, PRESENT_Z, p));
+  card.position.set(0, cardBaseY + envRoot.position.y * (1 - s), lerp(slideZ + BOX_T / 2, PRESENT_Z, p * clear));
   card.visible = t >= T.flap[0];
 
   // kaartje omdraaien (na het tikken)
