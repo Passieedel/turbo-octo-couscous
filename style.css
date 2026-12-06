@@ -60,20 +60,21 @@ html, body {
    ========================================================== */
 .countdown {
   position: fixed;
-  left: 12%;
-  right: 12%;
-  top: var(--cd-top, 64%);
-  bottom: var(--cd-bottom, 8%);
+  left: 4%;
+  right: 4%;
+  top: var(--cd-top, 70%);
+  height: var(--cd-h, 26%);
+  padding: clamp(6px, 1.5vh, 16px) 0 clamp(10px, 2.5vh, 26px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: clamp(6px, 1.6vh, 18px);
+  justify-content: flex-start;
+  gap: clamp(4px, 1.2vh, 14px);
   opacity: 0;
-  transform: translateY(10px);
+  transform: translateY(14px);
   pointer-events: none;
   transition: opacity 1.4s ease, transform 1.4s ease;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, .8);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .55);
 }
 .countdown.visible { opacity: 1; transform: none; pointer-events: auto; }
 
@@ -106,7 +107,7 @@ html, body {
 }
 
 .num {
-  font-size: clamp(30px, min(7.5vh, 9vw), 84px);
+  font-size: clamp(28px, min(6vh, 9vw), 64px);
   font-weight: 500;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -122,12 +123,16 @@ html, body {
 }
 
 .countdown-done {
-  font-family: "Great Vibes", cursive;
+  font-style: italic;
   font-size: clamp(36px, 7vh, 80px);
 }
 
-.replay {
-  margin-top: clamp(4px, 1vh, 12px);
+.actions {
+  display: flex;
+  gap: clamp(10px, 3vw, 28px);
+  margin-top: clamp(2px, .8vh, 10px);
+}
+.action {
   font: inherit;
   font-size: clamp(13px, 1.7vh, 16px);
   color: var(--ink);
@@ -137,8 +142,10 @@ html, body {
   cursor: pointer;
   letter-spacing: .05em;
 }
-.replay:hover,
-.replay:focus-visible { opacity: 1; }
+.action:hover,
+.action:focus-visible { opacity: 1; }
+#flip { opacity: .8; }
+.flipped-once #flip { opacity: .5; }
 
 .sr-only {
   position: absolute;
@@ -151,4 +158,5 @@ html, body {
 
 /* geen WebGL: alleen de klok tonen */
 .no-webgl .loader { display: none; }
-.no-webgl .countdown { opacity: 1; top: 30%; bottom: 30%; }
+.no-webgl .countdown { opacity: 1; top: 30%; bottom: 30%; height: auto; }
+.no-webgl #flip { display: none; }

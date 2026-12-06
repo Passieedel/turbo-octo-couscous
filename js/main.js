@@ -3,20 +3,22 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { CONFIG } from "./config.js";
 
 // ==========================================================
-// Instellingen animatie (seconden na het tikken)
+// Tijdlijn (seconden na het openen)
 // ==========================================================
 const T = {
-  crack: [0, 0.4],      // lakzegel breekt
-  flap: [0.25, 1.5],    // klep vouwt open
-  slide: [1.3, 2.6],    // kaartje schuift omhoog
-  reveal: [2.5, 3.8],   // envelop zakt weg, kaartje vult het scherm
-  countdown: 3.6,       // aftelklok verschijnt
+  flip: [0, 1.35],        // envelop draait om (postzegel → achterkant met sticker)
+  flap: [1.55, 2.85],     // klep met sticker klapt open, voering wordt zichtbaar
+  slide: [2.75, 4.15],    // kaartje schuift uit de envelop
+  present: [3.95, 5.35],  // kaartje komt naar voren, envelop schuift weg
+  countdown: 5.0,         // aftelklok verschijnt
 };
-const FOV = 30;
-const AUTO_OPEN_DELAY = 500; // ms na het laden
+const CARD_FLIP_TIME = 1.0;
+const AUTO_OPEN_DELAY = 1400; // ms: eerst even de voorkant met postzegel laten zien
+const FOV = 28;
 
 const params = new URLSearchParams(location.search);
 const FIXED_T = params.has("t") ? parseFloat(params.get("t")) : null; // testen: ?t=2.0
+const FIXED_FLIP = params.has("flip");                                 // testen: achterkant kaartje
 const isMobile = matchMedia("(pointer: coarse)").matches;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -27,6 +29,8 @@ const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const seg = (t, [a, b]) => clamp01((t - a) / (b - a));
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+const easeIn = (t) => t * t * t;
+const smooth = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 
 function rng(seed) {
@@ -56,7 +60,6 @@ function addNoise(ctx, amount, seed = 1) {
   ctx.putImageData(img, 0, 0);
 }
 
-// papiervezels
 function addFibers(ctx, density, seed = 3, alpha = 0.06) {
   const { width: w, height: h } = ctx.canvas;
   const r = rng(seed);
@@ -78,17 +81,28 @@ function paperBump(w, h, seed) {
   const [c, ctx] = makeCanvas(w, h);
   ctx.fillStyle = "rgb(128,128,128)";
   ctx.fillRect(0, 0, c.width, c.height);
-  addNoise(ctx, 34, seed);
+  addNoise(ctx, 30, seed);
   addFibers(ctx, 220, seed + 1, 0.12);
   return [c, ctx];
 }
 
 let maxAniso = 8;
-function toTex(canvas, srgb = false) {
-  const t = new THREE.CanvasTexture(canvas);
+function toTex(src, srgb = false) {
+  const t = src instanceof HTMLCanvasElement ? new THREE.CanvasTexture(src) : new THREE.Texture(src);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = maxAniso;
+  t.needsUpdate = true;
   return t;
+}
+
+function loadImage(src) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => res(img);
+    img.onerror = rej;
+    img.src = src;
+  });
 }
 
 function remapUV(geom, fn) {
@@ -101,33 +115,25 @@ function remapUV(geom, fn) {
   geom.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
 }
 
-// voering met blaadjes en gouden stipjes
-function drawLiner(ctx, scale) {
-  const { width: w, height: h } = ctx.canvas;
-  ctx.fillStyle = "#efe6d5";
-  ctx.fillRect(0, 0, w, h);
-  const step = 56 * scale;
-  const r = rng(11);
-  let row = 0;
-  for (let y = -step; y < h + step; y += step, row++) {
-    for (let x = -step; x < w + step; x += step) {
-      const cx = x + (row % 2) * step * 0.5 + (r() - 0.5) * 6 * scale;
-      const cy = y + (r() - 0.5) * 6 * scale;
-      for (const [dx, dy, rot] of [[-8, -6, -0.7], [10, 8, 0.8]]) {
-        ctx.save();
-        ctx.translate(cx + dx * scale, cy + dy * scale);
-        ctx.rotate(rot + (r() - 0.5) * 0.3);
-        ctx.fillStyle = "rgba(150,168,138,.85)";
-        ctx.beginPath(); ctx.ellipse(0, 0, 11 * scale, 4.4 * scale, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "rgba(110,128,100,.6)";
-        ctx.lineWidth = 0.8 * scale;
-        ctx.beginPath(); ctx.moveTo(-9 * scale, 0); ctx.lineTo(9 * scale, 0); ctx.stroke();
-        ctx.restore();
-      }
-      ctx.fillStyle = "#c3a05c";
-      ctx.beginPath(); ctx.arc(cx + 22 * scale, cy - 16 * scale, 2.4 * scale, 0, Math.PI * 2); ctx.fill();
-    }
-  }
+function shapeFrom(points, dy = 0, flipY = false) {
+  const s = new THREE.Shape();
+  points.forEach(([x, y], i) => {
+    const yy = (flipY ? -y : y) + dy;
+    i ? s.lineTo(x, yy) : s.moveTo(x, yy);
+  });
+  s.closePath();
+  return s;
+}
+
+function roundedRect(w, h, r) {
+  const s = new THREE.Shape();
+  const x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+  return s;
 }
 
 // ==========================================================
@@ -141,34 +147,35 @@ try {
   document.body.classList.add("no-webgl");
   throw e;
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 2 : 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.NeutralToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.VSMShadowMap;
 maxAniso = renderer.capabilities.getMaxAnisotropy();
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#cfc7ba");
+scene.background = new THREE.Color("#d6cfc3");
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.4;
+scene.environmentIntensity = 0.45;
 
-const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 100);
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.02, 50);
 const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 
 // zacht raamlicht van linksboven
-const sun = new THREE.DirectionalLight("#fff5e8", 2.3);
+const sun = new THREE.DirectionalLight("#fffaf2", 2.0);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.radius = 9;
+sun.shadow.radius = 10;
 sun.shadow.blurSamples = 20;
-sun.shadow.bias = -0.0004;
-sun.shadow.intensity = 0.75;
+sun.shadow.bias = -0.0003;
+sun.shadow.intensity = 0.7;
+Object.assign(sun.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.2, near: 0.5, far: 12 });
 scene.add(sun, sun.target);
-scene.add(new THREE.HemisphereLight("#f6f4ef", "#a9a194", 0.35));
+scene.add(new THREE.HemisphereLight("#f7f5f0", "#a59d90", 0.45));
 
-// linnen tafelkleed (alleen zichtbaar als de envelop wegzakt)
+// linnen tafelkleed
 (function table() {
   const S = 1024;
   const [b, bx] = makeCanvas(S, S);
@@ -184,453 +191,390 @@ scene.add(new THREE.HemisphereLight("#f6f4ef", "#a9a194", 0.35));
   }
   addNoise(bx, 26, 9);
   const [c, cx] = makeCanvas(S, S);
-  cx.fillStyle = "#d3ccc0"; cx.fillRect(0, 0, S, S);
+  cx.fillStyle = "#d3cdc4"; cx.fillRect(0, 0, S, S);
   cx.globalCompositeOperation = "overlay"; cx.globalAlpha = 0.35; cx.drawImage(b, 0, 0);
   const map = toTex(c, true), bump = toTex(b);
-  for (const t of [map, bump]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 8); }
+  for (const t of [map, bump]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10); }
   const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(30, 30),
+    new THREE.PlaneGeometry(14, 14),
     new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 1.2, roughness: 0.95 })
   );
-  mesh.position.z = -0.03;
   mesh.receiveShadow = true;
   scene.add(mesh);
 })();
 
 // ==========================================================
-// Envelop + kaartje (afmetingen volgen de schermverhouding)
+// Envelop en kaartje uit het echte drukwerk
 // ==========================================================
-let D;                 // huidige afmetingen
-let env, flap, sealTop, sealBottom, card;
-const disposables = [];
+// Eenheden: envelopbreedte = 1. De envelop ligt met de achterkant (klep) naar +z.
+const GREEN = "#627050";
+const GREEN_DARK = "#4f5a43";
+const CARD_W = 0.94;
+const CARD_H = CARD_W / 1.49;
+const CARD_T = 0.0024;
+const CARD_R = CARD_W * 0.024;
+const BOX_T = 0.002;      // dikte achterwand (voering + voorkant)
+const Z = { card: 0.0028, pocket: 0.0048, flap: 0.0062, flapOpen: 0.0012 };
 
-function track(...things) { disposables.push(...things); return things[0]; }
+let BH, FLAP_D, shapes;
+let envRoot, flap, card, cardFront;
+let ready = false;
 
-function dimsFor(aspect) {
-  const H = 2, W = H * aspect;
-  const R = Math.min(W, H) * 0.11;
-  const FLAP_D = H * 0.5;
-  return {
-    aspect, W, H, R, FLAP_D,
-    CW: W * 0.92, CH: H * 0.92, CT: 0.008,
-    PIVOT_Z: 0.0095, CARD_Z: 0.0088,
-    SEAL_Y: H / 2 - FLAP_D + R * 0.35,
-    V_Y: H / 2 - FLAP_D + H * 0.1,     // punt van de V-opening
-    B_Y: H / 2 - FLAP_D - H * 0.08,    // punt van de onderflap
-    CARD_Y: -H * 0.03,
-    SLIDE: H * 0.92 * 0.62,
-  };
-}
-
-function texSize(W, H, max = 2048) {
-  const k = max / Math.max(W, H);
-  return [Math.round(W * k), Math.round(H * k)];
-}
-
-function pocketTextures() {
-  const { W, H, V_Y, B_Y } = D;
-  const [w, h] = texSize(W, H, 1600);
-  const px = (x) => (x / W + 0.5) * w;
-  const py = (y) => (H / 2 - y) / H * h;
+function greenPaper(w, h, seed, light = 0) {
   const [c, ctx] = makeCanvas(w, h);
-  let g = ctx.createLinearGradient(0, 0, w / 2, 0);
-  g.addColorStop(0, "#a0af95"); g.addColorStop(1, "#b2bfa8");
-  ctx.fillStyle = g; ctx.fillRect(0, 0, w / 2 + 1, h);
-  g = ctx.createLinearGradient(w, 0, w / 2, 0);
-  g.addColorStop(0, "#94a389"); g.addColorStop(1, "#aab79f");
-  ctx.fillStyle = g; ctx.fillRect(w / 2, 0, w / 2, h);
-  ctx.strokeStyle = "rgba(40,50,35,.25)"; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(w / 2, py(V_Y)); ctx.lineTo(w / 2, py(B_Y)); ctx.stroke();
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, light ? "#5f6b52" : "#5b674e");
+  g.addColorStop(1, light ? "#56624a" : "#535f47");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  addNoise(ctx, 7, seed);
+  addFibers(ctx, 500, seed + 1, 0.035);
+  return [c, ctx];
+}
 
-  const tipW = W * 0.035;
+// voorkant: groen papier met de eigen postzegel en een poststempel
+function frontTexture(stampImg) {
+  const w = 2048, h = Math.round(w * BH);
+  const [c, ctx] = greenPaper(w, h, 101, 1);
+  const sw = w * 0.165, sh = sw / shapes.stampAspect;
+  const sx = w - sw - w * 0.045, sy = h * 0.07;
+  ctx.save();
+  ctx.translate(sx + sw / 2, sy + sh / 2);
+  ctx.rotate(0.012);
+  ctx.shadowColor = "rgba(20,28,14,.45)"; ctx.shadowBlur = w * 0.006; ctx.shadowOffsetY = w * 0.0015;
+  ctx.drawImage(stampImg, -sw / 2, -sh / 2, sw, sh);
+  ctx.restore();
+
+  // poststempel: rond stempel + golflijnen, half over de zegel
+  const r = rng(7);
+  const ink = "rgba(28,30,34,0.62)";
+  const pcx = sx - sw * 0.05, pcy = sy + sh * 0.58, pr = sw * 0.36;
+  ctx.save();
+  ctx.strokeStyle = ink; ctx.fillStyle = ink;
+  ctx.lineWidth = w * 0.0022;
+  ctx.globalCompositeOperation = "multiply";
+  ctx.beginPath(); ctx.arc(pcx, pcy, pr, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(pcx, pcy, pr * 0.66, 0, Math.PI * 2); ctx.stroke();
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `600 ${pr * 0.2}px "Cormorant Garamond"`;
+  const ring = (text, start, dir) => {
+    const chars = [...text];
+    const step = (dir * 0.17 * 1.2) / (chars.length / 8);
+    chars.forEach((ch, i) => {
+      const a = start + i * step;
+      ctx.save();
+      ctx.translate(pcx + Math.cos(a) * pr * 0.83, pcy + Math.sin(a) * pr * 0.83);
+      ctx.rotate(a + (dir > 0 ? Math.PI / 2 : -Math.PI / 2));
+      ctx.fillText(ch, 0, 0);
+      ctx.restore();
+    });
+  };
+  ring("SAVE THE DATE", -Math.PI / 2 - 0.95, 0.165);
+  ring("NEDERLAND", Math.PI / 2 + 0.62, -0.17);
+  ctx.font = `600 ${pr * 0.24}px "Cormorant Garamond"`;
+  ctx.fillText("30 IX", pcx, pcy - pr * 0.14);
+  ctx.fillText("2027", pcx, pcy + pr * 0.18);
+  ctx.lineWidth = w * 0.0024;
+  for (let i = 0; i < 5; i++) {
+    const y = pcy - pr * 0.7 + i * pr * 0.35;
+    ctx.beginPath();
+    for (let x = pcx + pr * 1.15; x < sx + sw * 1.08; x += 4) {
+      const yy = y + Math.sin((x - pcx) / (sw * 0.09)) * sw * 0.035;
+      x === pcx + pr * 1.15 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+  addNoise(ctx, 3, 103);
+  return toTex(c, true);
+}
+
+// zak (zijflappen + onderflap) met een V-opening die precies de stippellijn van de voering volgt
+function pocketTexture() {
+  const w = 2048, h = Math.round(w * BH);
+  const px = (x) => (x + 0.5) * w;
+  const py = (y) => -y * w; // y: 0 = vouwlijn, negatief naar beneden
+  const [c, ctx] = greenPaper(w, h, 201);
+
+  // rechter zijflap iets donkerder (licht komt van links)
+  const g = ctx.createLinearGradient(w * 0.45, 0, w, 0);
+  g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(20,30,10,.12)");
+  ctx.fillStyle = g; ctx.fillRect(w / 2, 0, w / 2, h);
+
+  // onderflap
+  const yTop = shapes.pocketEdge[Math.floor(shapes.pocketEdge.length / 2)][1];
+  const xl = -0.137, xr = 0.136, rr = 0.035;
   const bottomFlap = (x) => {
     x.beginPath();
-    x.moveTo(-4, h + 4);
-    x.lineTo(px(-tipW), py(B_Y) + h * 0.02);
-    x.quadraticCurveTo(w / 2, py(B_Y) - h * 0.012, px(tipW), py(B_Y) + h * 0.02);
-    x.lineTo(w + 4, h + 4);
+    x.moveTo(px(-0.5), py(-BH) + 4);
+    x.lineTo(px(-0.485), py(-BH + 0.045));
+    x.lineTo(px(xl - rr * 0.7), py(yTop - rr * 0.6));
+    x.quadraticCurveTo(px(xl), py(yTop), px(xl + rr), py(yTop));
+    x.lineTo(px(xr - rr), py(yTop));
+    x.quadraticCurveTo(px(xr), py(yTop), px(xr + rr * 0.7), py(yTop - rr * 0.6));
+    x.lineTo(px(0.485), py(-BH + 0.045));
+    x.lineTo(px(0.5), py(-BH) + 4);
     x.closePath();
   };
   ctx.save();
-  ctx.shadowColor = "rgba(25,35,20,.5)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = -2;
-  g = ctx.createLinearGradient(0, py(B_Y), 0, h);
-  g.addColorStop(0, "#b9c6ae"); g.addColorStop(1, "#a4b399");
-  ctx.fillStyle = g; bottomFlap(ctx); ctx.fill();
+  ctx.shadowColor = "rgba(20,28,12,.55)"; ctx.shadowBlur = w * 0.018; ctx.shadowOffsetY = -w * 0.002;
+  const bg = ctx.createLinearGradient(0, py(yTop), 0, h);
+  bg.addColorStop(0, "#5c6850"); bg.addColorStop(1, "#546048");
+  ctx.fillStyle = bg; bottomFlap(ctx); ctx.fill();
   ctx.restore();
-  bottomFlap(ctx); ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 2; ctx.stroke();
-  ctx.strokeStyle = "rgba(255,255,255,.16)"; ctx.lineWidth = 6; ctx.strokeRect(3, 3, w - 6, h - 6);
-  addNoise(ctx, 9, 21);
-  addFibers(ctx, 600, 22, 0.035);
+  addNoise(ctx, 6, 202);
+  addFibers(ctx, 600, 203, 0.03);
+  ctx.save();
+  bottomFlap(ctx);
+  ctx.strokeStyle = "rgba(255,255,255,.18)"; ctx.lineWidth = w * 0.0016; ctx.stroke();
+  ctx.restore();
 
-  const [b, bx] = paperBump(w, h, 31);
+  // lichte papierrand langs de V-opening
+  ctx.save();
+  ctx.beginPath();
+  shapes.pocketEdge.forEach(([x, y], i) => (i ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y))));
+  ctx.strokeStyle = "rgba(255,255,255,.22)"; ctx.lineWidth = w * 0.002; ctx.stroke();
+  ctx.restore();
+
+  const [b, bx] = paperBump(w, h, 204);
   bx.save(); bx.filter = "blur(3px)"; bottomFlap(bx);
-  bx.strokeStyle = "rgb(230,230,230)"; bx.lineWidth = 6; bx.stroke(); bx.restore();
-  bx.save(); bx.filter = "blur(4px)"; bx.strokeStyle = "rgb(200,200,200)"; bx.lineWidth = 10;
-  bx.strokeRect(0, 0, w, h); bx.restore();
-  return { map: track(toTex(c, true)), bump: track(toTex(b)) };
+  bx.strokeStyle = "rgb(225,225,225)"; bx.lineWidth = 7; bx.stroke(); bx.restore();
+  return { map: toTex(c, true), bump: toTex(b) };
 }
 
-function backTexture() {
-  const { W, H } = D;
-  const [w, h] = texSize(W, H, 1600);
-  const [c, ctx] = makeCanvas(w, h);
-  drawLiner(ctx, w / W / 500);
+function flapOuterTexture() {
+  const w = 2048, h = Math.round(w * FLAP_D);
+  const [c, ctx] = greenPaper(w, h, 301, 1);
   const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, "rgba(30,35,22,0.05)");
-  g.addColorStop(0.5, "rgba(30,35,22,0.25)");
-  g.addColorStop(1, "rgba(30,35,22,0.5)");
+  g.addColorStop(0, "rgba(0,0,0,.08)"); g.addColorStop(1, "rgba(255,255,255,.05)");
   ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-  addNoise(ctx, 8, 41);
-  return track(toTex(c, true));
+  const [b] = paperBump(w, h, 302);
+  return { map: toTex(c, true), bump: toTex(b) };
 }
 
-function flapTextures() {
-  const { W, FLAP_D } = D;
-  const [w, h] = texSize(W, FLAP_D, 1600);
-  const [o, ox] = makeCanvas(w, h);
-  const g = ox.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, "#9fae94"); g.addColorStop(1, "#b4c1a9");
-  ox.fillStyle = g; ox.fillRect(0, 0, w, h);
-  addNoise(ox, 9, 51);
-  addFibers(ox, 600, 52, 0.035);
+async function buildScene() {
+  const [sh, linerBody, flapInner, seal, stamp, cardF, cardB] = await Promise.all([
+    fetch("assets/shapes.json").then((r) => r.json()),
+    loadImage("assets/liner-body.jpg"),
+    loadImage("assets/flap-inner.jpg"),
+    loadImage("assets/seal.webp"),
+    loadImage("assets/stamp.webp"),
+    loadImage("assets/card-front.jpg"),
+    loadImage("assets/card-back.jpg"),
+  ]);
+  shapes = sh;
+  BH = sh.bodyH;
+  FLAP_D = Math.max(...sh.flap.map(([, y]) => y));
 
-  const [l, lx] = makeCanvas(w, h);
-  lx.fillStyle = "#b0bea5"; lx.fillRect(0, 0, w, h);
-  lx.save();
-  lx.beginPath();
-  lx.moveTo(w * 0.035, 0); lx.lineTo(w * 0.965, 0);
-  lx.lineTo(w * 0.53, h * 0.9);
-  lx.quadraticCurveTo(w * 0.5, h * 0.95, w * 0.47, h * 0.9);
-  lx.closePath(); lx.clip();
-  drawLiner(lx, w / W / 500);
-  lx.restore();
-  addNoise(lx, 8, 53);
-  const [b] = paperBump(w, h, 54);
-  return { outer: track(toTex(o, true)), liner: track(toTex(l, true)), bump: track(toTex(b)) };
-}
+  envRoot = new THREE.Group();
+  scene.add(envRoot);
 
-function sealBumpTexture() {
-  const S = 512;
-  const [c, ctx] = makeCanvas(S, S);
-  ctx.fillStyle = "rgb(150,150,150)"; ctx.fillRect(0, 0, S, S);
-  addNoise(ctx, 18, 71);
-  ctx.filter = "blur(2px)";
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillStyle = "rgb(70,70,70)";
-  ctx.font = '400 150px "Great Vibes"';
-  ctx.fillText(CONFIG.initials, S / 2, S / 2 + 12);
-  ctx.strokeStyle = "rgb(80,80,80)"; ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.arc(S / 2, S / 2, S * 0.29, 0, Math.PI * 2); ctx.stroke();
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2;
-    ctx.save();
-    ctx.translate(S / 2 + Math.cos(a) * S * 0.255, S / 2 + Math.sin(a) * S * 0.255);
-    ctx.rotate(a + Math.PI / 2);
-    ctx.beginPath(); ctx.ellipse(0, 0, 9, 3.5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  }
-  return track(toTex(c));
-}
+  const greenMat = new THREE.MeshStandardMaterial({ color: GREEN_DARK, roughness: 0.9 });
 
-// Kaartje: plekken als fractie van de hoogte (de aftelklok komt eronder in HTML)
-function cardLayout(w, h) {
-  const portrait = h > w * 1.15;
-  const s = Math.min(w, h * 0.8);
-  return portrait
-    ? { portrait, s, kicker: 0.15, names: [0.255, 0.335, 0.425], divider: 0.48, date: 0.545, note: 0.595, cd: [0.65, 0.92] }
-    : { portrait, s, kicker: 0.16, names: [0.33], divider: 0.405, date: 0.49, note: 0.555, cd: [0.62, 0.92] };
-}
-
-async function cardTextures() {
-  const { CW, CH } = D;
-  const [w, h] = texSize(CW, CH, 2048);
-  const L = cardLayout(w, h);
-  const styles = {
-    color: { paper: "#f5f2eb", foil: "#b8995c", ink: "#2c382a" },
-    orm:   { paper: "rgb(0,232,0)", foil: "rgb(0,95,255)", ink: "rgb(0,200,0)" },
-    bump:  { paper: "rgb(128,128,128)", foil: "rgb(92,92,92)", ink: "rgb(100,100,100)" },
-  };
-
-  const draw = (ctx, st) => {
-    const cx = w / 2, s = L.s;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "alphabetic";
-    const m = Math.min(w, h) * 0.045;
-    ctx.strokeStyle = st.foil;
-    ctx.lineWidth = s * 0.0028; ctx.strokeRect(m, m, w - 2 * m, h - 2 * m);
-    ctx.lineWidth = s * 0.0011; ctx.strokeRect(m * 1.3, m * 1.3, w - 2.6 * m, h - 2.6 * m);
-
-    ctx.fillStyle = st.foil;
-    ctx.font = `600 ${s * 0.036}px "Cormorant Garamond"`;
-    ctx.letterSpacing = `${s * 0.014}px`;
-    ctx.fillText("SAVE THE DATE", cx + s * 0.007, h * L.kicker);
-    ctx.letterSpacing = "0px";
-
-    // namen
-    if (L.portrait) {
-      const lines = [[CONFIG.name1, st.ink], ["&", st.foil], [CONFIG.name2, st.ink]];
-      let size = s * 0.19;
-      ctx.font = `400 ${size}px "Great Vibes"`;
-      const widest = Math.max(...lines.map(([t]) => ctx.measureText(t).width));
-      if (widest > w * 0.8) size *= (w * 0.8) / widest;
-      lines.forEach(([t, col], i) => {
-        ctx.font = `400 ${i === 1 ? size * 0.75 : size}px "Great Vibes"`;
-        ctx.fillStyle = col;
-        ctx.fillText(t, cx, h * L.names[i]);
-      });
-    } else {
-      const parts = [CONFIG.name1, " & ", CONFIG.name2];
-      let size = s * 0.15, widths;
-      do {
-        ctx.font = `400 ${size}px "Great Vibes"`;
-        widths = parts.map((p) => ctx.measureText(p).width);
-        size *= 0.96;
-      } while (widths.reduce((a, b) => a + b) > w * 0.8);
-      let x = cx - widths.reduce((a, b) => a + b) / 2;
-      ctx.textAlign = "left";
-      parts.forEach((p, i) => { ctx.fillStyle = i === 1 ? st.foil : st.ink; ctx.fillText(p, x, h * L.names[0]); x += widths[i]; });
-      ctx.textAlign = "center";
-    }
-
-    // scheidingslijn met sterretje
-    const dy = h * L.divider;
-    ctx.strokeStyle = st.foil; ctx.lineWidth = s * 0.0016;
-    ctx.beginPath();
-    ctx.moveTo(cx - s * 0.17, dy); ctx.lineTo(cx - s * 0.025, dy);
-    ctx.moveTo(cx + s * 0.025, dy); ctx.lineTo(cx + s * 0.17, dy);
-    ctx.stroke();
-    ctx.fillStyle = st.foil;
-    ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 - Math.PI / 2, rr = (i % 2 ? 0.0045 : 0.013) * s;
-      ctx.lineTo(cx + Math.cos(a) * rr, dy + Math.sin(a) * rr);
-    }
-    ctx.closePath(); ctx.fill();
-
-    ctx.fillStyle = st.ink;
-    ctx.font = `500 ${s * 0.07}px "Cormorant Garamond"`;
-    ctx.letterSpacing = `${s * 0.01}px`;
-    ctx.fillText(CONFIG.dateText, cx + s * 0.005, h * L.date);
-    ctx.font = `italic 400 ${s * 0.038}px "Cormorant Garamond"`;
-    ctx.letterSpacing = "1px";
-    ctx.globalAlpha = 0.85;
-    ctx.fillText(CONFIG.note, cx, h * L.note);
-    ctx.globalAlpha = 1;
-    ctx.letterSpacing = "0px";
-  };
-
-  const [c, cctx] = makeCanvas(w, h);
-  cctx.fillStyle = styles.color.paper; cctx.fillRect(0, 0, w, h);
-  addNoise(cctx, 7, 61);
-  addFibers(cctx, 400, 62, 0.03);
-  draw(cctx, styles.color);
-
-  const [o, octx] = makeCanvas(w, h);
-  octx.fillStyle = styles.orm.paper; octx.fillRect(0, 0, w, h);
-  draw(octx, styles.orm);
-
-  const [b, bctx] = paperBump(w, h, 63);
-  bctx.filter = "blur(1.6px)";
-  draw(bctx, styles.bump);
-
-  const [k, kctx] = makeCanvas(1024, 1024);
-  kctx.fillStyle = styles.color.paper; kctx.fillRect(0, 0, 1024, 1024);
-  addNoise(kctx, 7, 64);
-
-  return {
-    layout: L,
-    map: track(toTex(c, true)), orm: track(toTex(o)), bump: track(toTex(b)), back: track(toTex(k, true)),
-  };
-}
-
-async function build() {
-  // opruimen van een vorige opbouw (bij draaien van het scherm)
-  if (env) { scene.remove(env, card); }
-  disposables.splice(0).forEach((d) => d.dispose && d.dispose());
-
-  D = dimsFor(innerWidth / innerHeight);
-  const { W, H, R, FLAP_D, PIVOT_Z, V_Y, SEAL_Y } = D;
-
-  env = new THREE.Group();
-  scene.add(env);
-
-  const sageMat = track(new THREE.MeshStandardMaterial({ color: "#a3b298", roughness: 0.9 }));
-
-  // achterwand met voering
+  // achterwand: binnenkant = voering, buitenkant = voorkant met postzegel
   const back = new THREE.Mesh(
-    track(new THREE.BoxGeometry(W, H, 0.004)),
-    [sageMat, sageMat, sageMat, sageMat,
-     track(new THREE.MeshStandardMaterial({ map: backTexture(), roughness: 0.92 })), sageMat]
+    new THREE.BoxGeometry(1, BH, BOX_T),
+    [greenMat, greenMat, greenMat, greenMat,
+     new THREE.MeshStandardMaterial({ map: toTex(linerBody, true), roughness: 0.92 }),
+     new THREE.MeshStandardMaterial({ map: frontTexture(stamp), roughness: 0.88 })]
   );
-  back.position.z = 0.002;
   back.castShadow = back.receiveShadow = true;
-  env.add(back);
+  envRoot.add(back);
 
-  // voorkant met V-opening
-  const pt = pocketTextures();
+  // zak met V-opening
+  const pt = pocketTexture();
   const ps = new THREE.Shape();
-  ps.moveTo(-W / 2, -H / 2); ps.lineTo(W / 2, -H / 2); ps.lineTo(W / 2, H / 2);
-  ps.lineTo(W * 0.03, V_Y + H * 0.012);
-  ps.quadraticCurveTo(0, V_Y - H * 0.006, -W * 0.03, V_Y + H * 0.012);
-  ps.lineTo(-W / 2, H / 2); ps.closePath();
-  const pg = track(new THREE.ShapeGeometry(ps, 24));
-  remapUV(pg, (x, y) => [x / W + 0.5, y / H + 0.5]);
-  const pocket = new THREE.Mesh(pg, track(new THREE.MeshStandardMaterial({
-    map: pt.map, bumpMap: pt.bump, bumpScale: 0.9, roughness: 0.88,
-  })));
-  pocket.position.z = 0.014;
+  ps.moveTo(-0.5, -BH / 2);
+  ps.lineTo(0.5, -BH / 2);
+  [...sh.pocketEdge].reverse().forEach(([x, y]) => ps.lineTo(x, y + BH / 2));
+  ps.closePath();
+  const pg = new THREE.ShapeGeometry(ps, 8);
+  remapUV(pg, (x, y) => [x + 0.5, (y + BH / 2) / BH]);
+  const pocket = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({
+    map: pt.map, bumpMap: pt.bump, bumpScale: 0.8, roughness: 0.88,
+  }));
+  pocket.position.z = Z.pocket;
   pocket.castShadow = pocket.receiveShadow = true;
-  env.add(pocket);
+  envRoot.add(pocket);
 
-  // bovenklep
-  const ft = flapTextures();
-  const fs = new THREE.Shape();
-  fs.moveTo(-W / 2, 0); fs.lineTo(W / 2, 0);
-  fs.lineTo(W * 0.045, -FLAP_D + H * 0.035);
-  fs.quadraticCurveTo(0, -FLAP_D - H * 0.003, -W * 0.045, -FLAP_D + H * 0.035);
-  fs.closePath();
-  const fg = track(new THREE.ShapeGeometry(fs, 24));
-  remapUV(fg, (x, y) => [x / W + 0.5, 1 + y / FLAP_D]);
+  // klep: draaipunt op de vouwlijn
   flap = new THREE.Group();
-  flap.position.set(0, H / 2, PIVOT_Z);
-  env.add(flap);
-  const outer = new THREE.Mesh(fg, track(new THREE.MeshStandardMaterial({
-    map: ft.outer, bumpMap: ft.bump, bumpScale: 0.8, roughness: 0.88,
-  })));
-  outer.position.z = 0.0075;
-  const inner = new THREE.Mesh(fg, track(new THREE.MeshStandardMaterial({ map: ft.liner, roughness: 0.9 })));
-  inner.rotation.y = Math.PI;
-  inner.position.z = 0.007;
+  flap.position.set(0, BH / 2, Z.flap);
+  envRoot.add(flap);
+  const ft = flapOuterTexture();
+  const outerG = new THREE.ShapeGeometry(shapeFrom(sh.flap, 0, true), 12);
+  remapUV(outerG, (x, y) => [x + 0.5, 1 + y / FLAP_D]);
+  const outer = new THREE.Mesh(outerG, new THREE.MeshStandardMaterial({
+    map: ft.map, bumpMap: ft.bump, bumpScale: 0.7, roughness: 0.88,
+  }));
+  outer.position.z = 0.0005;
+  const innerG = new THREE.ShapeGeometry(shapeFrom(sh.flap), 12);
+  remapUV(innerG, (x, y) => [x + 0.5, y / sh.flapInnerTop]);
+  const inner = new THREE.Mesh(innerG, new THREE.MeshStandardMaterial({
+    map: toTex(flapInner, true), roughness: 0.92,
+  }));
+  inner.rotation.x = Math.PI;   // dicht: voering naar binnen; open: voering naar boven
+  inner.position.z = -0.0005;
   for (const m of [outer, inner]) { m.castShadow = m.receiveShadow = true; flap.add(m); }
 
-  // lakzegel
-  const sealMat = track(new THREE.MeshPhysicalMaterial({
-    color: "#6f1222", roughness: 0.32, clearcoat: 0.55, clearcoatRoughness: 0.32,
-    bumpMap: sealBumpTexture(), bumpScale: 2.2, side: THREE.DoubleSide,
-  }));
-  const k = R / 0.15;
-  const sealHalf = (phiStart) => {
-    const pts = [
-      [0.0, 0.022], [0.06, 0.0222], [0.088, 0.0228], [0.097, 0.03], [0.108, 0.032],
-      [0.122, 0.028], [0.136, 0.02], [0.146, 0.011], [0.151, 0.004], [0.148, 0.0],
-    ].map(([r, hh]) => new THREE.Vector2(r * k, hh * k));
-    const g = track(new THREE.LatheGeometry(pts, 40, phiStart, Math.PI));
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), z = p.getZ(i), rr = Math.hypot(x, z) / k;
-      if (rr > 0.11) {
-        const a = Math.atan2(x, z);
-        const n = Math.sin(3 * a + 1) * 0.5 + Math.sin(7 * a + 2) * 0.3 + Math.sin(13 * a) * 0.2;
-        const f = 1 + 0.07 * n * ((rr - 0.11) / 0.04);
-        p.setX(i, x * f); p.setZ(i, z * f);
-      }
-    }
-    g.rotateX(Math.PI / 2);
-    g.computeVertexNormals();
-    remapUV(g, (x, y) => [x / (2 * R) + 0.5, y / (2 * R) + 0.5]);
-    const m = new THREE.Mesh(g, sealMat);
-    m.castShadow = true;
-    return m;
-  };
-  sealTop = sealHalf(Math.PI / 2);
-  sealTop.position.set(0, SEAL_Y - H / 2, 0.008);
-  flap.add(sealTop);
-  sealBottom = sealHalf(-Math.PI / 2);
-  sealBottom.position.set(0, SEAL_Y, PIVOT_Z + 0.008);
-  env.add(sealBottom);
+  // sluitsticker: blijft heel en gaat mee met de klep
+  const SEAL_D = 0.2;
+  const sealMesh = new THREE.Mesh(
+    new THREE.CircleGeometry(SEAL_D / 2, 64),
+    new THREE.MeshPhysicalMaterial({
+      map: toTex(seal, true), roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.4,
+    })
+  );
+  sealMesh.position.set(0, -FLAP_D + SEAL_D * 0.36, 0.0011);
+  sealMesh.castShadow = true;
+  sealMesh.receiveShadow = true;
+  flap.add(sealMesh);
+  // sticker steekt onder de klep uit en ligt daar op de zak
+  sealMesh.renderOrder = 2;
 
-  // kaartje
-  const ct = await cardTextures();
-  D.cardLayout = ct.layout;
-  const edge = track(new THREE.MeshStandardMaterial({ color: "#efe9dc", roughness: 0.9 }));
-  const front = track(new THREE.MeshStandardMaterial({
-    map: ct.map, roughnessMap: ct.orm, roughness: 1, metalnessMap: ct.orm, metalness: 1,
-    bumpMap: ct.bump, bumpScale: 1.6,
-  }));
-  const backMat = track(new THREE.MeshStandardMaterial({ map: ct.back, roughness: 0.92 }));
-  card = new THREE.Mesh(track(new THREE.BoxGeometry(D.CW, D.CH, D.CT)), [edge, edge, edge, edge, front, backMat]);
-  card.castShadow = card.receiveShadow = true;
+  // kaartje: voorkant (foto + kalender) en achterkant (aquarel)
+  const shape = roundedRect(CARD_W, CARD_H, CARD_R);
+  const faceG = new THREE.ShapeGeometry(shape, 8);
+  remapUV(faceG, (x, y) => [x / CARD_W + 0.5, y / CARD_H + 0.5]);
+  const paper = new THREE.MeshStandardMaterial({ color: "#f3efe6", roughness: 0.9 });
+  const edgeG = new THREE.ExtrudeGeometry(shape, { depth: CARD_T, bevelEnabled: false, curveSegments: 8 });
+  edgeG.translate(0, 0, -CARD_T / 2);
+  card = new THREE.Group();
+  const edge = new THREE.Mesh(edgeG, paper);
+  cardFront = new THREE.Mesh(faceG, new THREE.MeshStandardMaterial({ map: toTex(cardF, true), roughness: 0.62 }));
+  cardFront.position.z = CARD_T / 2 + 0.00005;
+  const cardBack = new THREE.Mesh(faceG, new THREE.MeshStandardMaterial({ map: toTex(cardB, true), roughness: 0.62 }));
+  cardBack.rotation.y = Math.PI;
+  cardBack.position.z = -CARD_T / 2 - 0.00005;
+  for (const m of [edge, cardFront, cardBack]) { m.castShadow = m.receiveShadow = true; card.add(m); }
   scene.add(card);
 
-  // licht en schaduwcamera passend bij de afmetingen
-  const ext = Math.max(W, H) * 1.6;
-  Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 0.5, far: 20 });
-  sun.shadow.camera.updateProjectionMatrix();
-
-  // positie van de aftelklok op het kaartje (in procenten van het scherm)
-  const [a, b] = ct.layout.cd;
-  document.documentElement.style.setProperty("--cd-top", `${a * 100}%`);
-  document.documentElement.style.setProperty("--cd-bottom", `${(1 - b) * 100}%`);
-  document.documentElement.classList.toggle("portrait", ct.layout.portrait);
-
-  resizeRenderer();
+  ready = true;
 }
 
-function resizeRenderer() {
+// ==========================================================
+// Camera: past een rechthoek in een deel van het scherm
+// ==========================================================
+function fit(cx, cy, w, h, z, insets) {
+  const W = innerWidth, H = innerHeight, aspect = W / H;
+  const fh = (H - insets.top - insets.bottom) / H;
+  const fw = (W - 2 * insets.side) / W;
+  const d = Math.max(h / (2 * TAN * fh), w / (2 * TAN * aspect * fw));
+  const visH = 2 * d * TAN;
+  const offset = ((insets.bottom - insets.top) / 2 / H) * visH;
+  return { x: cx, y: cy - offset, z: z + d };
+}
+
+function layout() {
+  const W = innerWidth, H = innerHeight;
+  const portrait = H > W;
+  const m = Math.min(W, H);
+  // kaartje + aftelklok als één blok, verticaal gecentreerd
+  const cd = portrait ? 210 : Math.max(150, Math.min(200, H * 0.26));
+  const gap = portrait ? 18 : 10;
+  const side = portrait ? W * 0.04 : W * 0.06;
+  const cardW = Math.min(W - 2 * side, (H - cd - gap - H * 0.08) * (CARD_W / CARD_H));
+  const cardH = cardW * (CARD_H / CARD_W);
+  const top = Math.max(H * 0.04, (H - cardH - gap - cd) / 2);
+  return {
+    portrait,
+    env: { top: m * 0.1, bottom: m * 0.1, side: m * 0.06 },
+    open: { top: m * 0.05, bottom: m * 0.05, side: m * 0.04 },
+    card: { top, bottom: H - top - cardH, side: (W - cardW) / 2 },
+    cdTop: top + cardH + gap,
+    cdH: cd,
+  };
+}
+
+let L = null;
+function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  L = layout();
+  document.documentElement.style.setProperty("--cd-h", `${L.cdH}px`);
+  document.documentElement.style.setProperty("--cd-top", `${L.cdTop}px`);
 }
 
 // ==========================================================
 // Animatie
 // ==========================================================
-let openedAt = null;        // tijdstip van tikken (ms)
+let openedAt = null;
 let countdownShown = false;
+let flipped = false, flipStart = -10, flipFrom = 0;
 const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
 const cdWrap = document.getElementById("countdown-wrap");
+const SLIDE = () => CARD_H + 0.04;
+const PRESENT_Z = 0.16;
 
 function update(now) {
-  const { W, H, FLAP_D, SEAL_Y, CARD_Y, CARD_Z, SLIDE, CH } = D;
   const t = FIXED_T != null ? FIXED_T : openedAt == null ? -1 : (now - openedAt) / 1000;
   const idle = now / 1000;
 
-  // lakzegel breekt
-  const crack = easeOut(seg(t, T.crack));
-  sealBottom.position.y = SEAL_Y - 0.012 * crack;
-  sealBottom.rotation.x = 0.12 * crack;
+  // 1. envelop draait om, met een boogje omhoog
+  const f = easeInOut(seg(t, T.flip));
+  envRoot.rotation.y = Math.PI * (1 - f);
+  envRoot.rotation.z = Math.sin(f * Math.PI) * 0.05;
+  envRoot.rotation.x = Math.sin(f * Math.PI) * -0.08;
+  const lift = Math.sin(f * Math.PI) * 0.22;
+  const breathe = t < 0 ? Math.sin(idle * 1.1) * 0.004 : 0;
 
-  // klep vouwt naar je toe open
-  flap.rotation.x = -Math.PI * easeInOut(seg(t, T.flap));
+  // 2. klep klapt open; na 90° zakt het draaipunt zodat de klep plat achter de envelop ligt
+  const fp = easeInOut(seg(t, T.flap));
+  flap.rotation.x = -Math.PI * fp;
+  flap.position.z = lerp(Z.flap, Z.flapOpen, smooth(clamp01((fp - 0.45) / 0.4)));
 
-  // kaartje schuift omhoog
+  // 3. kaartje schuift eruit, 4. komt naar voren terwijl de envelop wegschuift
   const s = easeInOut(seg(t, T.slide));
-  const r = easeInOut(seg(t, T.reveal));
-  card.position.set(0, CARD_Y + s * SLIDE, CARD_Z + r * 0.06);
-  card.rotation.set(0, 0, 0);
+  const p = easeInOut(seg(t, T.present));
+  const visH = 2 * TAN * fit(0, 0, CARD_W, CARD_H, PRESENT_Z, L.card).z;
+  const envDrop = easeIn(seg(t, [T.present[0], T.present[1] - 0.1])) * (visH + 1.1);
+  // liggend op de voorkant steken zak en klep naar beneden: dan iets hoger leggen
+  envRoot.position.set(0, -envDrop, BOX_T / 2 + 0.0085 * (1 - f) + lift + breathe);
 
-  // envelop zakt weg
-  env.position.y = -r * H * 1.25;
+  const restY = -BH / 2 + CARD_H / 2 + 0.014;
+  const slideY = restY + s * SLIDE();
+  const slideZ = Z.card + Math.sin(s * Math.PI) * 0.004 + s * 0.006;
+  const cardBaseY = lerp(slideY, 0.0, p);
+  card.position.set(0, cardBaseY + envRoot.position.y * (1 - s), lerp(slideZ + BOX_T / 2, PRESENT_Z, p));
+  card.visible = t >= T.flap[0];
 
-  // camera: envelop vult het scherm → envelop + kaartje → kaartje vult het scherm
-  const fitEnv = (H / 2) / TAN * 0.985;
-  const yMin = -H / 2, yMax = CARD_Y + CH / 2 + SLIDE + H * 0.03;
-  const fitBoth = Math.max((yMax - yMin) / 2 / TAN, (W / 2) / (TAN * D.aspect)) * 1.04;
-  const fitCard = (CH / 2) / TAN * 0.985;
-  const breathe = t < 0 ? Math.sin(idle * 0.8) * 0.01 : 0;
-  let camY = lerp(0, (yMin + yMax) / 2, s);
-  let dist = lerp(fitEnv * (1 + breathe), fitBoth, s);
-  camY = lerp(camY, CARD_Y + SLIDE, r);
-  dist = lerp(dist, fitCard, r);
-  camera.position.set(0, camY, dist + CARD_Z + r * 0.06);
-  camera.lookAt(0, camY, 0);
+  // kaartje omdraaien (na het tikken)
+  const ct = FIXED_FLIP ? 1 : clamp01((now / 1000 - flipStart) / CARD_FLIP_TIME);
+  const fe = easeInOut(ct);
+  const target = flipped || FIXED_FLIP ? Math.PI : 0;
+  const rotY = lerp(flipFrom, target, fe);
+  card.rotation.set(Math.sin(fe * Math.PI) * 0.06 * (target ? 1 : -1), rotY, 0);
+  card.position.z += Math.sin(fe * Math.PI) * 0.12;
 
-  // licht beweegt een beetje mee met muis/telefoon → goudfolie glinstert
-  pointer.sx += (pointer.x - pointer.sx) * 0.06;
-  pointer.sy += (pointer.y - pointer.sy) * 0.06;
-  const lx = -0.45 * W - 2 + pointer.sx * 2.5 + Math.sin(idle * 0.4) * 0.4;
-  const ly = camY + H * 0.9 - pointer.sy * 2;
-  sun.position.set(lx, ly, 6);
-  sun.target.position.set(0, camY, 0);
+  // camera
+  const camEnv = fit(0, 0, 1, BH, BOX_T + lift * 0.4, L.env);
+  const openTop = BH / 2 + Math.max(FLAP_D * easeOut(clamp01(fp * 1.4)), (restY + SLIDE() + CARD_H / 2 - BH / 2) * s);
+  const camOpen = fit(0, (openTop - BH / 2) / 2, 1, openTop + BH / 2, 0, L.open);
+  const camCard = fit(0, 0, CARD_W, CARD_H, PRESENT_Z, L.card);
+  const o = smooth(clamp01((t - T.flap[0] + 0.3) / 1.2));
+  let cx = lerp(camEnv.x, camOpen.x, o), cy = lerp(camEnv.y, camOpen.y, o), cz = lerp(camEnv.z, camOpen.z, o);
+  cx = lerp(cx, camCard.x, p); cy = lerp(cy, camCard.y, p); cz = lerp(cz, camCard.z, p);
+
+  // klein beetje parallax met muis/telefoon
+  pointer.sx += (pointer.x - pointer.sx) * 0.05;
+  pointer.sy += (pointer.y - pointer.sy) * 0.05;
+  const px = pointer.sx * 0.015, py = -pointer.sy * 0.012;
+  camera.position.set(cx + px, cy + py, cz);
+  camera.lookAt(cx + px * 0.3, cy + py * 0.3, 0);
+
+  // licht van linksboven, beweegt licht mee
+  sun.position.set(cx - 1.6 + pointer.sx * 0.6 + Math.sin(idle * 0.3) * 0.1, cy + 2.0 - pointer.sy * 0.5, 4.5);
+  sun.target.position.set(cx, cy, 0);
 
   if (!countdownShown && t >= T.countdown) {
     countdownShown = true;
     cdWrap.classList.add("visible");
+    document.body.classList.add("presented");
   }
 }
 
 function frame(now) {
-  if (D && card) {
+  if (ready) {
     update(now);
     renderer.render(scene, camera);
   }
@@ -643,22 +587,37 @@ function open() {
   document.body.classList.add("opened");
 }
 
+function flipCard() {
+  if (!countdownShown) return;
+  const now = performance.now() / 1000;
+  // huidige hoek als startpunt, zodat dubbel tikken soepel blijft
+  const ct = easeInOut(clamp01((now - flipStart) / CARD_FLIP_TIME));
+  flipFrom = lerp(flipFrom, flipped ? Math.PI : 0, ct);
+  flipped = !flipped;
+  flipStart = now;
+  document.body.classList.add("flipped-once");
+}
+
 function reset() {
   openedAt = null;
   countdownShown = false;
+  flipped = false; flipFrom = 0; flipStart = -10;
   cdWrap.classList.remove("visible");
-  document.body.classList.remove("opened");
+  document.body.classList.remove("opened", "presented");
 }
 
 // ==========================================================
 // Invoer
 // ==========================================================
-canvasEl.addEventListener("click", open);
-addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") open(); });
+canvasEl.addEventListener("click", () => (openedAt == null ? open() : flipCard()));
+addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") openedAt == null ? open() : flipCard();
+});
+document.getElementById("flip").addEventListener("click", (e) => { e.stopPropagation(); flipCard(); });
 document.getElementById("replay").addEventListener("click", (e) => {
   e.stopPropagation();
   reset();
-  setTimeout(open, AUTO_OPEN_DELAY);
+  setTimeout(open, 600);
 });
 
 addEventListener("pointermove", (e) => {
@@ -670,15 +629,7 @@ addEventListener("deviceorientation", (e) => {
   pointer.x = Math.max(-1, Math.min(1, e.gamma / 25));
   pointer.y = Math.max(-1, Math.min(1, (e.beta - 45) / 25));
 });
-
-let resizeTimer;
-addEventListener("resize", () => {
-  resizeRenderer();
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    if (Math.abs(innerWidth / innerHeight - D.aspect) / D.aspect > 0.04) build();
-  }, 250);
-});
+addEventListener("resize", resize);
 
 // ==========================================================
 // Aftelklok
@@ -713,16 +664,14 @@ document.getElementById("sr-title").textContent =
 // Start
 // ==========================================================
 (async function init() {
-  await Promise.all([
-    document.fonts.load('400 100px "Great Vibes"'),
-    document.fonts.load('600 40px "Cormorant Garamond"'),
-    document.fonts.load('500 40px "Cormorant Garamond"'),
-    document.fonts.load('italic 400 40px "Cormorant Garamond"'),
-  ]).catch(() => {});
-  await build();
+  resize();
+  await document.fonts.load('600 40px "Cormorant Garamond"').catch(() => {});
+  await buildScene();
   renderer.compile(scene, camera);
+  update(performance.now());
+  renderer.render(scene, camera);
   document.getElementById("loader").classList.add("hidden");
   requestAnimationFrame(frame);
-  if (reduceMotion) { open(); openedAt -= 10000; }
+  if (reduceMotion) { open(); openedAt -= 20000; }
   else setTimeout(open, AUTO_OPEN_DELAY);
 })();
