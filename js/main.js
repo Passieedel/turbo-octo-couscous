@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { CONFIG } from "./config.js";
+import { CONFIG } from "./config.js?v=2";
 
 // ==========================================================
 // Tijdlijn (seconden na het openen)
@@ -16,6 +16,7 @@ const T = {
 const CARD_FLIP_TIME = 1.2;
 const AUTO_OPEN_DELAY = 1400; // ms: eerst even de voorkant met postzegel laten zien
 const FOV = 28;
+const V = "?v=2"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
 
 const params = new URLSearchParams(location.search);
 const FIXED_T = params.has("t") ? parseFloat(params.get("t")) : null; // testen: ?t=2.0
@@ -356,13 +357,13 @@ function flapOuterTexture() {
 
 async function buildScene() {
   const [sh, linerBody, flapInner, seal, stamp, cardF, cardB] = await Promise.all([
-    fetch("assets/shapes.json").then((r) => r.json()),
-    loadImage("assets/liner-body.jpg"),
-    loadImage("assets/flap-inner.jpg"),
-    loadImage("assets/seal.webp"),
-    loadImage("assets/stamp.webp"),
-    loadImage("assets/card-front.jpg"),
-    loadImage("assets/card-back.jpg"),
+    fetch("assets/shapes.json" + V).then((r) => r.json()),
+    loadImage("assets/liner-body.jpg" + V),
+    loadImage("assets/flap-inner.jpg" + V),
+    loadImage("assets/seal.webp" + V),
+    loadImage("assets/stamp.webp" + V),
+    loadImage("assets/card-front.jpg" + V),
+    loadImage("assets/card-back.jpg" + V),
   ]);
   shapes = sh;
   BH = sh.bodyH;
