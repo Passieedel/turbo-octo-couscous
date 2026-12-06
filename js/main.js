@@ -1,22 +1,22 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { CONFIG } from "./config.js?v=3";
+import { CONFIG } from "./config.js?v=4";
 
 // ==========================================================
 // Tijdlijn (seconden na het openen)
 // ==========================================================
 const T = {
   // de stappen overlappen, zodat het één doorlopende beweging is
-  flip: [0, 1.7],         // envelop draait om (postzegel → achterkant met sticker)
-  flap: [1.3, 2.9],       // klep met sticker klapt open, voering wordt zichtbaar
-  slide: [2.45, 4.3],     // kaartje schuift uit de envelop
-  present: [3.75, 5.7],   // kaartje komt naar voren, envelop schuift weg
-  countdown: 5.2,         // aftelklok verschijnt
+  flip: [0, 2.1],         // envelop draait om (postzegel → achterkant met sticker)
+  flap: [1.95, 3.45],     // klep met sticker klapt open, voering wordt zichtbaar
+  slide: [3.0, 4.85],     // kaartje schuift uit de envelop
+  present: [4.3, 6.25],   // kaartje komt naar voren, envelop schuift weg
+  countdown: 5.75,         // aftelklok verschijnt
 };
 const CARD_FLIP_TIME = 1.2;
 const AUTO_OPEN_DELAY = 1400; // ms: eerst even de voorkant met postzegel laten zien
 const FOV = 28;
-const V = "?v=3"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
+const V = "?v=4"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
 
 const params = new URLSearchParams(location.search);
 const FIXED_T = params.has("t") ? parseFloat(params.get("t")) : null; // testen: ?t=2.0
@@ -522,11 +522,15 @@ function update(now) {
   const idle = now / 1000;
 
   // 1. envelop draait om, met een boogje omhoog
-  const f = easeSoft(seg(t, T.flip));
+  // rustig omdraaien zoals met de hand: een klein beetje optillen, draaien en neerleggen.
+  // Alles hangt aan dezelfde vloeiende curve, zodat optillen en draaien samen lopen.
+  const f = easeSine(seg(t, T.flip));
+  const arc = Math.sin(f * Math.PI);
   envRoot.rotation.y = Math.PI * (1 - f);
-  envRoot.rotation.z = Math.sin(f * Math.PI) * 0.05;
-  envRoot.rotation.x = Math.sin(f * Math.PI) * -0.08;
-  const lift = Math.sin(f * Math.PI) * 0.22;
+  envRoot.rotation.z = arc * 0.025;
+  envRoot.rotation.x = arc * -0.03;
+  // hoog genoeg tillen dat de schuine rand nooit door de tafel steekt
+  const lift = 0.5 * Math.abs(Math.sin(Math.PI * f)) * 1.04 + arc * 0.03;
 
   // 2. klep klapt open; na 90° zakt het draaipunt zodat de klep plat achter de envelop ligt
   const fp = easeSoft(seg(t, T.flap));
@@ -563,7 +567,7 @@ function update(now) {
   }
 
   // camera
-  const camEnv = fit(0, 0, 1, BH, BOX_T + lift * 0.4, L.env);
+  const camEnv = fit(0, 0, 1, BH, BOX_T + lift, L.env); // camera gaat mee omhoog: envelop blijft even groot
   const openTop = BH / 2 + Math.max(FLAP_D * easeOut(clamp01(fp * 1.4)), (restY + SLIDE() + CARD_H / 2 - BH / 2) * s);
   const camOpen = fit(0, (openTop - BH / 2) / 2, 1, openTop + BH / 2, 0, L.open);
   const camCard = fit(0, 0, CARD_W, CARD_H, PRESENT_Z, L.card);
