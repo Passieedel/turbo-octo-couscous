@@ -1,20 +1,22 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { CONFIG } from "./config.js";
+import { CONFIG } from "./config.js?v=2";
 
 // ==========================================================
 // Tijdlijn (seconden na het openen)
 // ==========================================================
 const T = {
-  flip: [0, 1.35],        // envelop draait om (postzegel → achterkant met sticker)
-  flap: [1.55, 2.85],     // klep met sticker klapt open, voering wordt zichtbaar
-  slide: [2.75, 4.15],    // kaartje schuift uit de envelop
-  present: [3.95, 5.35],  // kaartje komt naar voren, envelop schuift weg
-  countdown: 5.0,         // aftelklok verschijnt
+  // de stappen overlappen, zodat het één doorlopende beweging is
+  flip: [0, 1.7],         // envelop draait om (postzegel → achterkant met sticker)
+  flap: [1.3, 2.9],       // klep met sticker klapt open, voering wordt zichtbaar
+  slide: [2.45, 4.3],     // kaartje schuift uit de envelop
+  present: [3.75, 5.7],   // kaartje komt naar voren, envelop schuift weg
+  countdown: 5.2,         // aftelklok verschijnt
 };
-const CARD_FLIP_TIME = 1.0;
+const CARD_FLIP_TIME = 1.2;
 const AUTO_OPEN_DELAY = 1400; // ms: eerst even de voorkant met postzegel laten zien
 const FOV = 28;
+const V = "?v=2"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
 
 const params = new URLSearchParams(location.search);
 const FIXED_T = params.has("t") ? parseFloat(params.get("t")) : null; // testen: ?t=2.0
@@ -28,6 +30,8 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const seg = (t, [a, b]) => clamp01((t - a) / (b - a));
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const easeSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;       // zacht op gang, zacht tot stilstand
+const easeSoft = (t) => easeSine(easeSine(t) * 0.5 + t * 0.5);  // nog iets langer uitlopen
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const easeIn = (t) => t * t * t;
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -147,7 +151,7 @@ try {
   document.body.classList.add("no-webgl");
   throw e;
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.75 : 2));
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
@@ -160,15 +164,15 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.45;
 
-const camera = new THREE.PerspectiveCamera(FOV, 1, 0.02, 50);
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 20);
 const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 
 // zacht raamlicht van linksboven
 const sun = new THREE.DirectionalLight("#fffaf2", 2.0);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
 sun.shadow.radius = 10;
-sun.shadow.blurSamples = 20;
+sun.shadow.blurSamples = isMobile ? 10 : 16;
 sun.shadow.bias = -0.0003;
 sun.shadow.intensity = 0.7;
 Object.assign(sun.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.2, near: 0.5, far: 12 });
@@ -353,13 +357,13 @@ function flapOuterTexture() {
 
 async function buildScene() {
   const [sh, linerBody, flapInner, seal, stamp, cardF, cardB] = await Promise.all([
-    fetch("assets/shapes.json").then((r) => r.json()),
-    loadImage("assets/liner-body.jpg"),
-    loadImage("assets/flap-inner.jpg"),
-    loadImage("assets/seal.webp"),
-    loadImage("assets/stamp.webp"),
-    loadImage("assets/card-front.jpg"),
-    loadImage("assets/card-back.jpg"),
+    fetch("assets/shapes.json" + V).then((r) => r.json()),
+    loadImage("assets/liner-body.jpg" + V),
+    loadImage("assets/flap-inner.jpg" + V),
+    loadImage("assets/seal.webp" + V),
+    loadImage("assets/stamp.webp" + V),
+    loadImage("assets/card-front.jpg" + V),
+    loadImage("assets/card-back.jpg" + V),
   ]);
   shapes = sh;
   BH = sh.bodyH;
@@ -439,12 +443,17 @@ async function buildScene() {
   const edgeG = new THREE.ExtrudeGeometry(shape, { depth: CARD_T, bevelEnabled: false, curveSegments: 8 });
   edgeG.translate(0, 0, -CARD_T / 2);
   card = new THREE.Group();
-  const edge = new THREE.Mesh(edgeG, paper);
-  cardFront = new THREE.Mesh(faceG, new THREE.MeshStandardMaterial({ map: toTex(cardF, true), roughness: 0.62 }));
-  cardFront.position.z = CARD_T / 2 + 0.00005;
-  const cardBack = new THREE.Mesh(faceG, new THREE.MeshStandardMaterial({ map: toTex(cardB, true), roughness: 0.62 }));
+  // alleen de zijkant van de extrusie tekenen; voor- en achterkant zijn losse vlakken
+  // (anders vecht de dop op telefoons met de foto en zie je een lege crème kaart)
+  const edge = new THREE.Mesh(edgeG, [new THREE.MeshBasicMaterial({ visible: false }), paper]);
+  const faceMat = (img) => new THREE.MeshStandardMaterial({
+    map: toTex(img, true), roughness: 0.62, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+  });
+  cardFront = new THREE.Mesh(faceG, faceMat(cardF));
+  cardFront.position.z = CARD_T / 2 + 0.0002;
+  const cardBack = new THREE.Mesh(faceG, faceMat(cardB));
   cardBack.rotation.y = Math.PI;
-  cardBack.position.z = -CARD_T / 2 - 0.00005;
+  cardBack.position.z = -CARD_T / 2 - 0.0002;
   for (const m of [edge, cardFront, cardBack]) { m.castShadow = m.receiveShadow = true; card.add(m); }
   scene.add(card);
 
@@ -511,25 +520,24 @@ function update(now) {
   const idle = now / 1000;
 
   // 1. envelop draait om, met een boogje omhoog
-  const f = easeInOut(seg(t, T.flip));
+  const f = easeSoft(seg(t, T.flip));
   envRoot.rotation.y = Math.PI * (1 - f);
   envRoot.rotation.z = Math.sin(f * Math.PI) * 0.05;
   envRoot.rotation.x = Math.sin(f * Math.PI) * -0.08;
   const lift = Math.sin(f * Math.PI) * 0.22;
-  const breathe = t < 0 ? Math.sin(idle * 1.1) * 0.004 : 0;
 
   // 2. klep klapt open; na 90° zakt het draaipunt zodat de klep plat achter de envelop ligt
-  const fp = easeInOut(seg(t, T.flap));
+  const fp = easeSoft(seg(t, T.flap));
   flap.rotation.x = -Math.PI * fp;
   flap.position.z = lerp(Z.flap, Z.flapOpen, smooth(clamp01((fp - 0.45) / 0.4)));
 
   // 3. kaartje schuift eruit, 4. komt naar voren terwijl de envelop wegschuift
-  const s = easeInOut(seg(t, T.slide));
-  const p = easeInOut(seg(t, T.present));
+  const s = easeSoft(seg(t, T.slide));
+  const p = easeSoft(seg(t, T.present));
   const visH = 2 * TAN * fit(0, 0, CARD_W, CARD_H, PRESENT_Z, L.card).z;
-  const envDrop = easeIn(seg(t, [T.present[0], T.present[1] - 0.1])) * (visH + 1.1);
+  const envDrop = easeSine(seg(t, [T.present[0] - 0.1, T.present[1]])) * (visH + 1.1);
   // liggend op de voorkant steken zak en klep naar beneden: dan iets hoger leggen
-  envRoot.position.set(0, -envDrop, BOX_T / 2 + 0.0085 * (1 - f) + lift + breathe);
+  envRoot.position.set(0, -envDrop, BOX_T / 2 + 0.0085 * (1 - f) + lift);
 
   const restY = -BH / 2 + CARD_H / 2 + 0.014;
   const slideY = restY + s * SLIDE();
@@ -540,7 +548,7 @@ function update(now) {
 
   // kaartje omdraaien (na het tikken)
   const ct = FIXED_FLIP ? 1 : clamp01((now / 1000 - flipStart) / CARD_FLIP_TIME);
-  const fe = easeInOut(ct);
+  const fe = easeSoft(ct);
   const target = flipped || FIXED_FLIP ? Math.PI : 0;
   const rotY = lerp(flipFrom, target, fe);
   card.rotation.set(Math.sin(fe * Math.PI) * 0.06 * (target ? 1 : -1), rotY, 0);
@@ -551,7 +559,7 @@ function update(now) {
   const openTop = BH / 2 + Math.max(FLAP_D * easeOut(clamp01(fp * 1.4)), (restY + SLIDE() + CARD_H / 2 - BH / 2) * s);
   const camOpen = fit(0, (openTop - BH / 2) / 2, 1, openTop + BH / 2, 0, L.open);
   const camCard = fit(0, 0, CARD_W, CARD_H, PRESENT_Z, L.card);
-  const o = smooth(clamp01((t - T.flap[0] + 0.3) / 1.2));
+  const o = easeSine(clamp01((t - T.flap[0] + 0.5) / 1.9));
   let cx = lerp(camEnv.x, camOpen.x, o), cy = lerp(camEnv.y, camOpen.y, o), cz = lerp(camEnv.z, camOpen.z, o);
   cx = lerp(cx, camCard.x, p); cy = lerp(cy, camCard.y, p); cz = lerp(cz, camCard.z, p);
 
@@ -591,7 +599,7 @@ function flipCard() {
   if (!countdownShown) return;
   const now = performance.now() / 1000;
   // huidige hoek als startpunt, zodat dubbel tikken soepel blijft
-  const ct = easeInOut(clamp01((now - flipStart) / CARD_FLIP_TIME));
+  const ct = easeSoft(clamp01((now - flipStart) / CARD_FLIP_TIME));
   flipFrom = lerp(flipFrom, flipped ? Math.PI : 0, ct);
   flipped = !flipped;
   flipStart = now;
