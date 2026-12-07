@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { CONFIG } from "./config.js?v=7";
+import { CONFIG } from "./config.js?v=8";
 
 // ==========================================================
 // Tijdlijn (seconden na het openen)
@@ -17,7 +17,7 @@ const T = {
 const CARD_FLIP_TIME = 1.2;
 const AUTO_OPEN_DELAY = 1400; // ms: eerst even de voorkant met postzegel laten zien
 const FOV = 28;
-const V = "?v=7"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
+const V = "?v=8"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
 
 const params = new URLSearchParams(location.search);
 const FIXED_T = params.has("t") ? parseFloat(params.get("t")) : null; // testen: ?t=2.0
@@ -237,9 +237,18 @@ function greenPaper(w, h, seed, light = 0) {
 }
 
 // voorkant: groen papier met de eigen postzegel en een poststempel
-function frontTexture(stampImg) {
+function frontTexture(stampImg, addressImg) {
   const w = 2048, h = Math.round(w * BH);
   const [c, ctx] = greenPaper(w, h, 101, 1);
+  // adressticker, iets rechts van het midden en wat lager, zoals op een echte envelop
+  const aw = w * 0.46, ah = aw * (addressImg.height / addressImg.width);
+  ctx.save();
+  ctx.translate(w * 0.56, h * 0.62);
+  ctx.rotate(-0.006);
+  ctx.shadowColor = "rgba(20,28,14,.35)"; ctx.shadowBlur = w * 0.005; ctx.shadowOffsetY = w * 0.0012;
+  ctx.drawImage(addressImg, -aw / 2, -ah / 2, aw, ah);
+  ctx.restore();
+
   const sw = w * 0.165, sh = sw / shapes.stampAspect;
   const sx = w - sw - w * 0.045, sy = h * 0.07;
   ctx.save();
@@ -357,7 +366,7 @@ function flapOuterTexture() {
 }
 
 async function buildScene() {
-  const [sh, linerBody, flapInner, seal, stamp, cardF, cardB] = await Promise.all([
+  const [sh, linerBody, flapInner, seal, stamp, cardF, cardB, address] = await Promise.all([
     fetch("assets/shapes.json" + V).then((r) => r.json()),
     loadImage("assets/liner-body.jpg" + V),
     loadImage("assets/flap-inner.jpg" + V),
@@ -365,6 +374,7 @@ async function buildScene() {
     loadImage("assets/stamp.webp" + V),
     loadImage("assets/card-front.jpg" + V),
     loadImage("assets/card-back.jpg" + V),
+    loadImage("assets/address.webp" + V),
   ]);
   shapes = sh;
   BH = sh.bodyH;
@@ -380,7 +390,7 @@ async function buildScene() {
     new THREE.BoxGeometry(1, BH, BOX_T),
     [greenMat, greenMat, greenMat, greenMat,
      new THREE.MeshStandardMaterial({ map: toTex(linerBody, true), roughness: 0.92 }),
-     new THREE.MeshStandardMaterial({ map: frontTexture(stamp), roughness: 0.88 })]
+     new THREE.MeshStandardMaterial({ map: frontTexture(stamp, address), roughness: 0.88 })]
   );
   back.castShadow = back.receiveShadow = true;
   envRoot.add(back);
