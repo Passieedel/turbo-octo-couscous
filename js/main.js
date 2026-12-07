@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { CONFIG } from "./config.js?v=5";
+import { CONFIG } from "./config.js?v=6";
 
 // ==========================================================
 // Tijdlijn (seconden na het openen)
@@ -11,12 +11,13 @@ const T = {
   flap: [1.95, 3.45],     // klep met sticker klapt open, voering wordt zichtbaar
   slide: [3.0, 4.85],     // kaartje schuift uit de envelop
   present: [4.45, 6.35],   // kaartje komt naar voren, envelop schuift weg
-  countdown: 5.85,         // aftelklok verschijnt
+  autoFlip: 6.75,         // kaartje komt met de achterkant (aquarel) boven en draait dan vanzelf om
+  countdown: 7.25,         // aftelklok verschijnt
 };
 const CARD_FLIP_TIME = 1.2;
 const AUTO_OPEN_DELAY = 1400; // ms: eerst even de voorkant met postzegel laten zien
 const FOV = 28;
-const V = "?v=5"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
+const V = "?v=6"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
 
 const params = new URLSearchParams(location.search);
 const FIXED_T = params.has("t") ? parseFloat(params.get("t")) : null; // testen: ?t=2.0
@@ -510,7 +511,9 @@ function resize() {
 // ==========================================================
 let openedAt = null;
 let countdownShown = false;
-let flipped = false, flipStart = -10, flipFrom = 0;
+let flipped = true, flipStart = -10, flipFrom = Math.PI; // begint met de achterkant boven
+let autoFlipped = false;
+const Q_BACK = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
 const cdWrap = document.getElementById("countdown-wrap");
 const SLIDE = () => CARD_H + 0.075;
@@ -557,7 +560,14 @@ function update(now) {
   card.visible = t >= T.flap[0];
 
   // kaartje omdraaien (na het tikken)
-  const ct = FIXED_FLIP ? 1 : clamp01((now / 1000 - flipStart) / CARD_FLIP_TIME);
+  if (!autoFlipped && FIXED_T == null && t >= T.autoFlip) { autoFlipped = true; turnCard(); }
+  let ct = clamp01((now / 1000 - flipStart) / CARD_FLIP_TIME);
+  if (FIXED_T != null && !FIXED_FLIP) {
+    // testen met ?t=: zelfde automatische omdraai, maar op vaste tijd
+    flipped = t < T.autoFlip; flipFrom = Math.PI;
+    ct = flipped ? 1 : clamp01((t - T.autoFlip) / CARD_FLIP_TIME);
+  }
+  if (FIXED_FLIP) ct = 1;
   const fe = easeSoft(ct);
   const target = flipped || FIXED_FLIP ? Math.PI : 0;
   const rotY = lerp(flipFrom, target, fe);
@@ -567,7 +577,7 @@ function update(now) {
   if (f < 1) {
     envRoot.updateMatrixWorld();
     card.position.copy(envRoot.localToWorld(tmpV.set(0, restY, Z.card)));
-    card.quaternion.copy(envRoot.quaternion);
+    card.quaternion.copy(envRoot.quaternion).multiply(Q_BACK);
   }
 
   // camera
@@ -612,20 +622,24 @@ function open() {
 }
 
 function flipCard() {
-  if (!countdownShown) return;
+  if (!countdownShown || !autoFlipped) return;
+  turnCard();
+  document.body.classList.add("flipped-once");
+}
+
+function turnCard() {
   const now = performance.now() / 1000;
   // huidige hoek als startpunt, zodat dubbel tikken soepel blijft
   const ct = easeSoft(clamp01((now - flipStart) / CARD_FLIP_TIME));
   flipFrom = lerp(flipFrom, flipped ? Math.PI : 0, ct);
   flipped = !flipped;
   flipStart = now;
-  document.body.classList.add("flipped-once");
 }
 
 function reset() {
   openedAt = null;
   countdownShown = false;
-  flipped = false; flipFrom = 0; flipStart = -10;
+  flipped = true; flipFrom = Math.PI; flipStart = -10; autoFlipped = false;
   cdWrap.classList.remove("visible");
   document.body.classList.remove("opened", "presented");
 }
