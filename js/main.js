@@ -1,22 +1,23 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { CONFIG } from "./config.js?v=2";
+import { CONFIG } from "./config.js?v=9";
 
 // ==========================================================
 // Tijdlijn (seconden na het openen)
 // ==========================================================
 const T = {
   // de stappen overlappen, zodat het één doorlopende beweging is
-  flip: [0, 1.7],         // envelop draait om (postzegel → achterkant met sticker)
-  flap: [1.3, 2.9],       // klep met sticker klapt open, voering wordt zichtbaar
-  slide: [2.45, 4.3],     // kaartje schuift uit de envelop
-  present: [3.75, 5.7],   // kaartje komt naar voren, envelop schuift weg
-  countdown: 5.2,         // aftelklok verschijnt
+  flip: [0, 2.1],         // envelop draait om (postzegel → achterkant met sticker)
+  flap: [1.95, 3.45],     // klep met sticker klapt open, voering wordt zichtbaar
+  slide: [3.0, 4.85],     // kaartje schuift uit de envelop
+  present: [4.45, 6.35],   // kaartje komt naar voren, envelop schuift weg
+  autoFlip: 6.75,         // kaartje komt met de achterkant (aquarel) boven en draait dan vanzelf om
+  countdown: 7.25,         // aftelklok verschijnt
 };
 const CARD_FLIP_TIME = 1.2;
 const AUTO_OPEN_DELAY = 1400; // ms: eerst even de voorkant met postzegel laten zien
 const FOV = 28;
-const V = "?v=2"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
+const V = "?v=9"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
 
 const params = new URLSearchParams(location.search);
 const FIXED_T = params.has("t") ? parseFloat(params.get("t")) : null; // testen: ?t=2.0
@@ -216,7 +217,7 @@ const GREEN_DARK = "#4f5a43";
 const CARD_W = 0.94;
 const CARD_H = CARD_W / 1.49;
 const CARD_T = 0.0024;
-const CARD_R = CARD_W * 0.024;
+const CARD_R = CARD_W * 0.034; // zo rond als de geprinte hoeken
 const BOX_T = 0.002;      // dikte achterwand (voering + voorkant)
 const Z = { card: 0.0028, pocket: 0.0048, flap: 0.0062, flapOpen: 0.0012 };
 
@@ -236,9 +237,18 @@ function greenPaper(w, h, seed, light = 0) {
 }
 
 // voorkant: groen papier met de eigen postzegel en een poststempel
-function frontTexture(stampImg) {
+function frontTexture(stampImg, addressImg) {
   const w = 2048, h = Math.round(w * BH);
   const [c, ctx] = greenPaper(w, h, 101, 1);
+  // adressticker in het midden
+  const aw = w * 0.38, ah = aw * (addressImg.height / addressImg.width);
+  ctx.save();
+  ctx.translate(w * 0.5, h * 0.5);
+  ctx.rotate(-0.006);
+  ctx.shadowColor = "rgba(20,28,14,.35)"; ctx.shadowBlur = w * 0.005; ctx.shadowOffsetY = w * 0.0012;
+  ctx.drawImage(addressImg, -aw / 2, -ah / 2, aw, ah);
+  ctx.restore();
+
   const sw = w * 0.165, sh = sw / shapes.stampAspect;
   const sx = w - sw - w * 0.045, sy = h * 0.07;
   ctx.save();
@@ -356,7 +366,7 @@ function flapOuterTexture() {
 }
 
 async function buildScene() {
-  const [sh, linerBody, flapInner, seal, stamp, cardF, cardB] = await Promise.all([
+  const [sh, linerBody, flapInner, seal, stamp, cardF, cardB, address] = await Promise.all([
     fetch("assets/shapes.json" + V).then((r) => r.json()),
     loadImage("assets/liner-body.jpg" + V),
     loadImage("assets/flap-inner.jpg" + V),
@@ -364,6 +374,7 @@ async function buildScene() {
     loadImage("assets/stamp.webp" + V),
     loadImage("assets/card-front.jpg" + V),
     loadImage("assets/card-back.jpg" + V),
+    loadImage("assets/address.webp" + V),
   ]);
   shapes = sh;
   BH = sh.bodyH;
@@ -379,7 +390,7 @@ async function buildScene() {
     new THREE.BoxGeometry(1, BH, BOX_T),
     [greenMat, greenMat, greenMat, greenMat,
      new THREE.MeshStandardMaterial({ map: toTex(linerBody, true), roughness: 0.92 }),
-     new THREE.MeshStandardMaterial({ map: frontTexture(stamp), roughness: 0.88 })]
+     new THREE.MeshStandardMaterial({ map: frontTexture(stamp, address), roughness: 0.88 })]
   );
   back.castShadow = back.receiveShadow = true;
   envRoot.add(back);
@@ -440,7 +451,8 @@ async function buildScene() {
   const faceG = new THREE.ShapeGeometry(shape, 8);
   remapUV(faceG, (x, y) => [x / CARD_W + 0.5, y / CARD_H + 0.5]);
   const paper = new THREE.MeshStandardMaterial({ color: "#f3efe6", roughness: 0.9 });
-  const edgeG = new THREE.ExtrudeGeometry(shape, { depth: CARD_T, bevelEnabled: false, curveSegments: 8 });
+  // rand iets kleiner dan de print, zodat er geen wit randje naast de afbeelding zichtbaar is
+  const edgeG = new THREE.ExtrudeGeometry(roundedRect(CARD_W - 0.008, CARD_H - 0.008, CARD_R - 0.004), { depth: CARD_T, bevelEnabled: false, curveSegments: 8 });
   edgeG.translate(0, 0, -CARD_T / 2);
   card = new THREE.Group();
   // alleen de zijkant van de extrusie tekenen; voor- en achterkant zijn losse vlakken
@@ -509,22 +521,29 @@ function resize() {
 // ==========================================================
 let openedAt = null;
 let countdownShown = false;
-let flipped = false, flipStart = -10, flipFrom = 0;
+let flipped = true, flipStart = -10, flipFrom = Math.PI; // begint met de achterkant boven
+let autoFlipped = false;
+const Q_BACK = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
 const cdWrap = document.getElementById("countdown-wrap");
-const SLIDE = () => CARD_H + 0.04;
+const SLIDE = () => CARD_H + 0.075;
 const PRESENT_Z = 0.16;
+const tmpV = new THREE.Vector3();
 
 function update(now) {
   const t = FIXED_T != null ? FIXED_T : openedAt == null ? -1 : (now - openedAt) / 1000;
   const idle = now / 1000;
 
   // 1. envelop draait om, met een boogje omhoog
-  const f = easeSoft(seg(t, T.flip));
+  // rustig omdraaien zoals met de hand: een klein beetje optillen, draaien en neerleggen.
+  // Alles hangt aan dezelfde vloeiende curve, zodat optillen en draaien samen lopen.
+  const f = easeSine(seg(t, T.flip));
+  const arc = Math.sin(f * Math.PI);
   envRoot.rotation.y = Math.PI * (1 - f);
-  envRoot.rotation.z = Math.sin(f * Math.PI) * 0.05;
-  envRoot.rotation.x = Math.sin(f * Math.PI) * -0.08;
-  const lift = Math.sin(f * Math.PI) * 0.22;
+  envRoot.rotation.z = arc * 0.025;
+  envRoot.rotation.x = arc * -0.03;
+  // hoog genoeg tillen dat de schuine rand nooit door de tafel steekt
+  const lift = 0.5 * Math.abs(Math.sin(Math.PI * f)) * 1.04 + arc * 0.03;
 
   // 2. klep klapt open; na 90° zakt het draaipunt zodat de klep plat achter de envelop ligt
   const fp = easeSoft(seg(t, T.flap));
@@ -541,21 +560,38 @@ function update(now) {
 
   const restY = -BH / 2 + CARD_H / 2 + 0.014;
   const slideY = restY + s * SLIDE();
-  const slideZ = Z.card + Math.sin(s * Math.PI) * 0.004 + s * 0.006;
+  // het kaartje blijft onder de zak (die tot aan de bovenrand komt) tot de onderkant eruit is;
+  // pas daarna mag het omhoog naar de camera
+  const cardBottom = slideY - CARD_H / 2;
+  const clear = smooth(clamp01((cardBottom - BH / 2 + 0.005) / 0.05));
+  const slideZ = Z.card + clear * 0.008;
   const cardBaseY = lerp(slideY, 0.0, p);
-  card.position.set(0, cardBaseY + envRoot.position.y * (1 - s), lerp(slideZ + BOX_T / 2, PRESENT_Z, p));
+  card.position.set(0, cardBaseY + envRoot.position.y * (1 - s), lerp(slideZ + BOX_T / 2, PRESENT_Z, p * clear));
   card.visible = t >= T.flap[0];
 
   // kaartje omdraaien (na het tikken)
-  const ct = FIXED_FLIP ? 1 : clamp01((now / 1000 - flipStart) / CARD_FLIP_TIME);
+  if (!autoFlipped && FIXED_T == null && t >= T.autoFlip) { autoFlipped = true; turnCard(); }
+  let ct = clamp01((now / 1000 - flipStart) / CARD_FLIP_TIME);
+  if (FIXED_T != null && !FIXED_FLIP) {
+    // testen met ?t=: zelfde automatische omdraai, maar op vaste tijd
+    flipped = t < T.autoFlip; flipFrom = Math.PI;
+    ct = flipped ? 1 : clamp01((t - T.autoFlip) / CARD_FLIP_TIME);
+  }
+  if (FIXED_FLIP) ct = 1;
   const fe = easeSoft(ct);
   const target = flipped || FIXED_FLIP ? Math.PI : 0;
   const rotY = lerp(flipFrom, target, fe);
   card.rotation.set(Math.sin(fe * Math.PI) * 0.06 * (target ? 1 : -1), rotY, 0);
   card.position.z += Math.sin(fe * Math.PI) * 0.12;
+  // zolang de envelop nog draait, draait het kaartje binnenin gewoon mee
+  if (f < 1) {
+    envRoot.updateMatrixWorld();
+    card.position.copy(envRoot.localToWorld(tmpV.set(0, restY, Z.card)));
+    card.quaternion.copy(envRoot.quaternion).multiply(Q_BACK);
+  }
 
   // camera
-  const camEnv = fit(0, 0, 1, BH, BOX_T + lift * 0.4, L.env);
+  const camEnv = fit(0, 0, 1, BH, BOX_T + lift, L.env); // camera gaat mee omhoog: envelop blijft even groot
   const openTop = BH / 2 + Math.max(FLAP_D * easeOut(clamp01(fp * 1.4)), (restY + SLIDE() + CARD_H / 2 - BH / 2) * s);
   const camOpen = fit(0, (openTop - BH / 2) / 2, 1, openTop + BH / 2, 0, L.open);
   const camCard = fit(0, 0, CARD_W, CARD_H, PRESENT_Z, L.card);
@@ -596,20 +632,24 @@ function open() {
 }
 
 function flipCard() {
-  if (!countdownShown) return;
+  if (!countdownShown || !autoFlipped) return;
+  turnCard();
+  document.body.classList.add("flipped-once");
+}
+
+function turnCard() {
   const now = performance.now() / 1000;
   // huidige hoek als startpunt, zodat dubbel tikken soepel blijft
   const ct = easeSoft(clamp01((now - flipStart) / CARD_FLIP_TIME));
   flipFrom = lerp(flipFrom, flipped ? Math.PI : 0, ct);
   flipped = !flipped;
   flipStart = now;
-  document.body.classList.add("flipped-once");
 }
 
 function reset() {
   openedAt = null;
   countdownShown = false;
-  flipped = false; flipFrom = 0; flipStart = -10;
+  flipped = true; flipFrom = Math.PI; flipStart = -10; autoFlipped = false;
   cdWrap.classList.remove("visible");
   document.body.classList.remove("opened", "presented");
 }

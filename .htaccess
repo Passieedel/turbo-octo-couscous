@@ -1,0 +1,4 @@
+# Niet in zoekmachines: elke pagina en elk bestand krijgt een noindex-header.
+<IfModule mod_headers.c>
+  Header always set X-Robots-Tag "noindex, nofollow, noarchive, nosnippet, noimageindex"
+</IfModule>
