@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { CONFIG } from "./config.js?v=8";
+import { CONFIG } from "./config.js?v=9";
 
 // ==========================================================
 // Tijdlijn (seconden na het openen)
@@ -17,7 +17,7 @@ const T = {
 const CARD_FLIP_TIME = 1.2;
 const AUTO_OPEN_DELAY = 1400; // ms: eerst even de voorkant met postzegel laten zien
 const FOV = 28;
-const V = "?v=8"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
+const V = "?v=9"; // verhogen bij nieuwe afbeeldingen, zodat browsers geen oude versie tonen
 
 const params = new URLSearchParams(location.search);
 const FIXED_T = params.has("t") ? parseFloat(params.get("t")) : null; // testen: ?t=2.0
@@ -240,10 +240,10 @@ function greenPaper(w, h, seed, light = 0) {
 function frontTexture(stampImg, addressImg) {
   const w = 2048, h = Math.round(w * BH);
   const [c, ctx] = greenPaper(w, h, 101, 1);
-  // adressticker, iets rechts van het midden en wat lager, zoals op een echte envelop
-  const aw = w * 0.46, ah = aw * (addressImg.height / addressImg.width);
+  // adressticker in het midden
+  const aw = w * 0.38, ah = aw * (addressImg.height / addressImg.width);
   ctx.save();
-  ctx.translate(w * 0.56, h * 0.62);
+  ctx.translate(w * 0.5, h * 0.5);
   ctx.rotate(-0.006);
   ctx.shadowColor = "rgba(20,28,14,.35)"; ctx.shadowBlur = w * 0.005; ctx.shadowOffsetY = w * 0.0012;
   ctx.drawImage(addressImg, -aw / 2, -ah / 2, aw, ah);
